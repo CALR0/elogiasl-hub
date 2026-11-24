@@ -4,6 +4,10 @@ import { MODO_DEMO } from "@/lib/demo";
 import { almacenDemo } from "@/lib/gestion/demo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+/** ¿Es un UUID? (actor_id es FK a perfiles; un actor no-UUID se guarda nulo). */
+const esUuid = (v: string | null | undefined): v is string =>
+  !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
 export interface EventoAuditable {
   actorId: string | null;
   actorEmail?: string | null;
@@ -52,7 +56,9 @@ export async function registrarAuditoria(evento: EventoAuditable) {
     const { error } = await createAdminClient()
       .from("audit_logs")
       .insert({
-        actor_id: evento.actorId,
+        // Un actor que no sea UUID (p. ej. el servicio de CADI) va nulo; la
+        // identidad queda en actor_email. Evita romper la FK a perfiles.
+        actor_id: esUuid(evento.actorId) ? evento.actorId : null,
         actor_email: evento.actorEmail ?? null,
         modulo: evento.modulo ?? null,
         accion: evento.accion,

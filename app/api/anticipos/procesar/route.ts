@@ -1,5 +1,5 @@
 import { registrarAuditoria } from "@/lib/auditoria";
-import { autorizar, cuerpoJson, json } from "@/lib/api/guardia.ts";
+import { autorizarServicio, cuerpoJson, json } from "@/lib/api/guardia.ts";
 import { simulaCreacion } from "@/lib/anticipos/aws.ts";
 import { normalizarPlanilla } from "@/lib/anticipos/planilla.ts";
 import { migrarValor } from "@/lib/anticipos/servicio.ts";
@@ -14,7 +14,7 @@ const MODULO = "financiero.transferencia.migracion-anticipo-sap";
 
 /** Procesa UNA planilla o UN consolidado (el navegador los envía en serie, como en SMA). */
 export async function POST(req: Request) {
-  const usuario = await autorizar(req, MODULO, "Migración anticipo SAP");
+  const usuario = await autorizarServicio(req, MODULO, "Migración anticipo SAP");
   if (usuario instanceof Response) return usuario;
 
   const cuerpo = await cuerpoJson(req);

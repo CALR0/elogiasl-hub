@@ -1,9 +1,46 @@
 import "server-only";
+import { timingSafeEqual } from "node:crypto";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, puede, type UsuarioActual } from "@/lib/auth";
 
 export const json = (cuerpo: unknown, status = 200) =>
   Response.json(cuerpo, { status, headers: { "Cache-Control": "no-store" } });
+
+/** Compara el token recibido con CADI_SERVICE_TOKEN en tiempo constante. */
+function tokenServicioValido(recibido: string): boolean {
+  const esperado = process.env.CADI_SERVICE_TOKEN ?? "";
+  if (!esperado || !recibido) return false;
+  const a = Buffer.from(recibido);
+  const b = Buffer.from(esperado);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Como `autorizar`, pero además deja pasar a un servidor de confianza (CADI)
+ * que presente la cabecera `x-api-key` con CADI_SERVICE_TOKEN. Ese servicio
+ * entra con acceso SOLO al módulo indicado (sin sesión de Supabase; la
+ * auditoría queda con actor nulo y correo "servicio-cadi"). Si la petición no
+ * trae `x-api-key`, se comporta igual que la guardia del navegador.
+ */
+export async function autorizarServicio(
+  req: Request,
+  modulo: string,
+  nombre: string,
+): Promise<UsuarioActual | Response> {
+  const apiKey = req.headers.get("x-api-key");
+  if (apiKey) {
+    if (!tokenServicioValido(apiKey))
+      return json({ error: "Solicitud no permitida." }, 403);
+    return {
+      id: "servicio-cadi",
+      email: "servicio-cadi",
+      nombre: "Servicio CADI",
+      rol: { id: "servicio", nombre: "Servicio", esSuperadmin: false },
+      accesos: [modulo],
+    };
+  }
+  return autorizar(req, modulo, nombre);
+}
 
 /**
  * Puerta de las rutas API de las funcionalidades: la petición debe venir de
