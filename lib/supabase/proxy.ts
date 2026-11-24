@@ -8,6 +8,9 @@ const PUBLIC_PATHS = [
   "/auth",
   "/api/webhooks",
   "/api/cron",
+  // Lo llama un servicio de confianza (CADI) con x-api-key; se autoriza en el
+  // route (autorizarServicio), por eso el proxy no exige sesión de navegador.
+  "/api/anticipos/procesar",
 ];
 
 /**
