@@ -750,6 +750,52 @@ export class Silogtran {
     });
   }
 
+  /** HTML del formulario de un usuario EXISTENTE (Basicos.Usuario.Home&usuario_codigo=N). */
+  fichaUsuario(codigo: string) {
+    return this.enCola(async () => {
+      const r = await this.htmlLatin1(
+        `${USUARIO_PAGE}&usuario_codigo=${Number.parseInt(codigo, 10)}`,
+      );
+      if (!/[?&]usuario_codigo=\d+/.test(r.url))
+        throw new SilogtranError(
+          `No se encontró el usuario ${codigo} en Silogtran.`,
+        );
+      return r.text;
+    });
+  }
+
+  /**
+   * Cambia la clave de un usuario EXISTENTE: sobre su formulario, llena clave,
+   * repetir clave y el motivo de la actualización, y "Grabar Usuario". El resto
+   * va tal como lo envía el navegador sin tocarlo (las listas dobles con sus
+   * ocultos vacíos = sin cambios). Devuelve la respuesta tal cual.
+   */
+  cambiarClaveUsuario(
+    codigo: string,
+    /** Campos a llenar, calculados sobre el formulario actual del usuario. */
+    campos: (formulario: string) => Record<string, string>,
+  ) {
+    return this.enCola(async () => {
+      const ruta = `${USUARIO_PAGE}&usuario_codigo=${Number.parseInt(codigo, 10)}`;
+      const pag = await this.htmlLatin1(ruta);
+      if (!/[?&]usuario_codigo=\d+/.test(pag.url))
+        throw new SilogtranError(
+          `No se encontró el usuario ${codigo} en Silogtran.`,
+        );
+      const { datos } = camposFormulario(pag.text);
+      const r = await this.htmlLatin1(ruta, {
+        method: "POST",
+        form: {
+          ...datos,
+          ...campos(pag.text),
+          PRADO_POSTBACK_TARGET: "ctl0$MainModule$grabar",
+          ctl0$MainModule$grabar: "Grabar Usuario",
+        },
+      });
+      return { antes: pag.text, url: r.url, html: r.text };
+    });
+  }
+
   /**
    * Graba un usuario NUEVO en Basicos.Usuario.Home ("Grabar Usuario") con los
    * campos dados sobre el formulario vacío. Devuelve la respuesta tal cual.

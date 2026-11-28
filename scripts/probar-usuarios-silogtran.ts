@@ -8,7 +8,10 @@
  */
 import assert from "node:assert/strict";
 import {
+  asignacionesUsuario,
+  camposCambioClave,
   camposUsuario,
+  grabadoRechazado,
   candidatosLogin,
   celularValido,
   claveValida,
@@ -146,5 +149,46 @@ assert.equal(campos[m("tercero_codigo$IDHidden")], "7395");
 assert.equal(campos[m("cencos_codigo$IDHidden")], "1");
 assert.equal(campos[m("evento_justificacion_edicion")], "Creacion usuario");
 assert.equal(campos[m("usuarioGrupo_hiddenB")], "6:undefined_CONDUCTOR");
+
+// ─── Cambio de clave de un usuario existente ─────────────────────────────────
+// Formulario de un usuario INACTIVO (como lo trae Silogtran: 22 ACTIVO, 23 INACTIVO)
+const edicion = `<form>${input("usuario_login", "FPINEROS")}
+  <select name="${m("estado_codigo")}"><option value="22">ACTIVO</option><option value="23" selected="selected">INACTIVO</option></select>
+  <select multiple name="${m("usuarioGrupo_listB[]")}"><option value="6">CONDUCTOR</option></select>
+  <select multiple name="${m("centrosDeCosto_listB[]")}"><option value="1">PRINCIPAL</option></select>
+</form>`;
+
+const cambio = camposCambioClave("Prueba2027", edicion);
+assert.equal(cambio[m("usuario_clave")], "Prueba2027");
+assert.equal(cambio[m("usuario_confirma_clave")], "Prueba2027");
+assert.equal(
+  cambio[m("evento_justificacion_edicion")],
+  "Actualizacion contraseña",
+);
+assert.equal(cambio[m("estado_codigo")], "22", "siempre queda ACTIVO");
+assert.equal(
+  Object.keys(cambio).length,
+  4,
+  "solo clave, repetir, motivo y estado: el resto queda como viene",
+);
+assert.throws(
+  () => camposCambioClave("Prueba2027", "<form></form>"),
+  /ACTIVO/,
+  "sin la opción ACTIVO no se graba",
+);
+
+assert.deepEqual(asignacionesUsuario(edicion), {
+  login: "FPINEROS",
+  estado: "INACTIVO",
+  grupos: ["CONDUCTOR"],
+  centrosCosto: ["PRINCIPAL"],
+});
+assert.equal(
+  asignacionesUsuario(edicion.replace(' selected="selected"', "")).estado,
+  "ACTIVO",
+  "sin selected, el navegador toma la primera opción",
+);
+assert.equal(grabadoRechazado("<b>El registro NO ha sido guardado!</b>"), true);
+assert.equal(grabadoRechazado("<b>Registro modificado</b>"), false);
 
 console.log("\nTodo en orden.");

@@ -7,7 +7,6 @@ import {
   Copy,
   Download,
   Globe,
-  Truck,
   type LucideIcon,
 } from "lucide-react";
 import { ENLACES_CONDUCTOR } from "@/lib/usuarios-silogtran/tipos";
@@ -120,19 +119,13 @@ export function DondeChecklist() {
       <div>
         <h3 className="text-sm font-medium">Si tienes Android</h3>
         <p className="text-muted-foreground text-xs">
-          Descarga las apps e ingresa con tu usuario y contraseña.
+          Descarga la app e ingresa con tu usuario y contraseña.
         </p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           <BotonEnlace
             href={ENLACES_CONDUCTOR.appChecklist}
             icono={ClipboardCheck}
             titulo="App de checklist"
-            detalle="Descargar en Google Play"
-          />
-          <BotonEnlace
-            href={ENLACES_CONDUCTOR.appDespachos}
-            icono={Truck}
-            titulo="App de despachos"
             detalle="Descargar en Google Play"
           />
         </div>

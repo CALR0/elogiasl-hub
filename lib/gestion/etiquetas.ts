@@ -30,6 +30,8 @@ export const ACCIONES_AUDITORIA: Record<string, string> = {
   "cumplido.migrar": "Migró un cumplido al RNDC",
   "usuario_silogtran.consultar":
     "Consultó un conductor para crear su usuario en Silogtran",
+  "usuario_silogtran.cambiar_clave":
+    "Cambió la clave del usuario de un conductor en Silogtran",
   "conductor.registro": "Registro público de un conductor (usuario Silogtran)",
   "usuario_silogtran.crear": "Creó el usuario de un conductor en Silogtran",
   "trafico.consultar": "Consultó un vehículo o viaje en Control T",

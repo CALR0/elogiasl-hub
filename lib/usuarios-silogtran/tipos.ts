@@ -1,6 +1,15 @@
 /** Login aceptable para Silogtran: minúsculas y números, 3 a 20, empieza por letra. */
 export const loginValido = (l: string) => /^[a-z][a-z0-9]{2,19}$/.test(l);
 
+/**
+ * Política de clave de Silogtran, la misma expresión de su validador
+ * (validador_clave): mínimo 6, con número, mayúscula y minúscula, y SOLO
+ * letras y números. Un símbolo (*, ., #…) hace que Silogtran responda
+ * "El registro NO ha sido guardado!" sin decir por qué.
+ */
+export const claveValida = (c: string) =>
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[a-zA-Z\d]{6,}$/.test(c);
+
 /** Lo que se va a grabar en Silogtran para un conductor (o por qué no se puede). */
 export interface VistaConductor {
   documento: string;
@@ -39,6 +48,22 @@ export type ResultadoCreacion =
     }
   | { estado: "error"; mensaje: string; detalles?: string[] };
 
+/** Resultado de cambiar la clave de un usuario existente. */
+export type ResultadoCambioClave =
+  | {
+      estado: "cambiada";
+      usuarioCodigo: string;
+      login: string;
+      /** Clave nueva, para entregarla al conductor (nunca va a Auditoría). */
+      clave: string;
+      /** Estado del usuario antes y después (siempre se graba ACTIVO). */
+      estadoAnterior: string;
+      estadoUsuario: string;
+      /** Algo que revisar en Silogtran (p. ej. cambiaron sus grupos). */
+      aviso?: string;
+    }
+  | { estado: "error"; mensaje: string; detalles?: string[] };
+
 /**
  * Resultado del registro público (lo ve el conductor). Nunca trae el nombre
  * completo ni el documento: solo el primer nombre, para saludarlo.
@@ -55,8 +80,6 @@ export type ResultadoRegistro =
 
 /** Lo que se le entrega al conductor junto con sus credenciales. */
 export const ENLACES_CONDUCTOR = {
-  appDespachos:
-    "https://play.google.com/store/apps/details?id=net.colombiasoftware.gestion_despacho",
   appChecklist:
     "https://play.google.com/store/apps/details?id=co.colombiasoftware.silogtranchecklist",
   checklistWeb:

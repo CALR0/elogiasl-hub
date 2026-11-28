@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import {
   CircleAlert,
   CircleCheck,
+  KeyRound,
   Link2,
   LoaderCircle,
   Search,
@@ -17,11 +18,16 @@ import { Button } from "@/components/ui/button";
 import { Dialogo } from "@/components/ui/dialogo";
 import { Field, Input } from "@/components/ui/field";
 import {
+  claveValida,
   loginValido,
+  type ResultadoCambioClave,
   type ResultadoCreacion,
   type VistaConductor,
 } from "@/lib/usuarios-silogtran/tipos";
-import { BotonCopiar } from "@/components/usuarios-silogtran/piezas";
+import {
+  BotonCopiar,
+  Credenciales,
+} from "@/components/usuarios-silogtran/piezas";
 import { Exito } from "./exito";
 
 /** Inicio del aviso del servicio cuando falta el celular (se resuelve escribiéndolo). */
@@ -196,7 +202,10 @@ export function CrearUsuario() {
           </div>
 
           {vista.usuarioExistente ? (
-            <UsuarioExistente usuario={vista.usuarioExistente} />
+            <UsuarioExistente
+              usuario={vista.usuarioExistente}
+              documento={vista.documento}
+            />
           ) : (
             <>
               {bloqueos.length > 0 && (
@@ -390,11 +399,13 @@ function EnlaceRegistro() {
   );
 }
 
-/** El conductor ya tiene usuario: se muestra cuál y no se ofrece crear otro. */
+/** El conductor ya tiene usuario: se muestra cuál y se puede cambiar su clave. */
 function UsuarioExistente({
   usuario,
+  documento,
 }: {
   usuario: { codigo: string; login: string };
+  documento: string;
 }) {
   if (!usuario.codigo)
     return (
@@ -415,7 +426,7 @@ function UsuarioExistente({
             Este conductor ya tiene usuario en Silogtran
           </p>
           <p className="text-muted-foreground text-sm">
-            No se creará otro. Si olvidó la contraseña, cámbiala en Silogtran.
+            No se creará otro. Si olvidó la contraseña, cámbiala aquí abajo.
           </p>
         </div>
       </div>
@@ -432,6 +443,164 @@ function UsuarioExistente({
           <dd className="min-w-0 flex-1 font-mono">{usuario.codigo}</dd>
         </div>
       </dl>
+      <CambiarClave documento={documento} login={usuario.login} />
+    </div>
+  );
+}
+
+/**
+ * Cambia la clave del usuario existente en Silogtran (clave y repetir clave,
+ * motivo "Actualizacion contraseña"): la por defecto u otra escrita aquí.
+ */
+function CambiarClave({
+  documento,
+  login,
+}: {
+  documento: string;
+  login: string;
+}) {
+  const [modo, setModo] = useState<"defecto" | "otra">("defecto");
+  const [clave, setClave] = useState("");
+  const [confirmar, setConfirmar] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] =
+    useEstadoSesion<ResultadoCambioClave | null>(
+      `usuarioSilog.cambioClave.${documento}`,
+      null,
+    );
+
+  const claveOk = modo === "defecto" || claveValida(clave);
+
+  async function cambiar() {
+    setConfirmar(false);
+    setEnviando(true);
+    try {
+      setResultado(
+        await pedir<ResultadoCambioClave>(
+          "/api/usuarios-silogtran/cambiar-clave",
+          { documento, ...(modo === "otra" && { clave }) },
+        ),
+      );
+    } catch (e) {
+      setResultado({ estado: "error", mensaje: (e as Error).message });
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  if (resultado?.estado === "cambiada")
+    return (
+      <div className="border-primary/25 bg-card space-y-3 rounded-lg border p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold">
+          <CircleCheck className="text-primary size-4" aria-hidden />
+          Contraseña actualizada
+        </p>
+        <Credenciales login={resultado.login} clave={resultado.clave} />
+        <p className="text-muted-foreground text-sm">
+          Estado:{" "}
+          <span className="text-foreground font-medium">
+            {resultado.estadoUsuario || "—"}
+          </span>
+          {resultado.estadoAnterior &&
+            resultado.estadoAnterior !== resultado.estadoUsuario &&
+            ` (estaba ${resultado.estadoAnterior})`}
+        </p>
+        {resultado.aviso && <Aviso tipo="error">{resultado.aviso}</Aviso>}
+      </div>
+    );
+
+  return (
+    <div className="bg-card space-y-3 rounded-lg border p-3">
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <KeyRound className="size-4" aria-hidden />
+        Cambiar contraseña
+      </p>
+      <div className="flex flex-wrap gap-4 text-sm" role="radiogroup">
+        {(
+          [
+            ["defecto", "Clave por defecto"],
+            ["otra", "Escribir otra"],
+          ] as const
+        ).map(([valor, texto]) => (
+          <label key={valor} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="modo-clave"
+              checked={modo === valor}
+              onChange={() => setModo(valor)}
+              disabled={enviando}
+              className="accent-primary"
+            />
+            {texto}
+          </label>
+        ))}
+      </div>
+      {modo === "otra" && (
+        <Field
+          id="clave-nueva"
+          label="Nueva contraseña"
+          hint="Mínimo 6, con número, mayúscula y minúscula. Solo letras y números."
+          error={
+            clave && !claveValida(clave)
+              ? "Mínimo 6, con número, mayúscula y minúscula, sin símbolos."
+              : undefined
+          }
+        >
+          <Input
+            id="clave-nueva"
+            autoComplete="off"
+            value={clave}
+            onChange={(e) => setClave(e.target.value.trim())}
+            disabled={enviando}
+          />
+        </Field>
+      )}
+      {resultado?.estado === "error" && (
+        <Aviso tipo="error">
+          {resultado.mensaje}
+          {resultado.detalles?.map((d) => (
+            <span key={d} className="mt-1 block text-xs">
+              {d}
+            </span>
+          ))}
+        </Aviso>
+      )}
+      <Button
+        type="button"
+        variante="secundario"
+        onClick={() => setConfirmar(true)}
+        disabled={!claveOk || enviando}
+      >
+        {enviando ? (
+          <LoaderCircle className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <KeyRound className="size-4" aria-hidden />
+        )}
+        {enviando ? "Cambiando en Silogtran…" : "Cambiar contraseña"}
+      </Button>
+
+      <Dialogo
+        abierto={confirmar}
+        onCerrar={() => setConfirmar(false)}
+        titulo="¿Cambiar la contraseña?"
+        ancho="sm"
+      >
+        <p className="text-sm">
+          Se cambiará la contraseña del usuario{" "}
+          <strong className="font-mono">{login}</strong> en Silogtran
+          {modo === "defecto" ? " por la clave por defecto" : ""}. La anterior
+          dejará de funcionar.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variante="secundario" onClick={() => setConfirmar(false)}>
+            Cancelar
+          </Button>
+          <Button onClick={() => void cambiar()}>
+            <KeyRound className="size-4" aria-hidden />
+            Cambiar contraseña
+          </Button>
+        </div>
+      </Dialogo>
     </div>
   );
 }

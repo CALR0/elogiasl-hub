@@ -4,7 +4,10 @@ import type { Silogtran } from "@/lib/silogtran/cliente.ts";
 import { conSilogtran, type Actor } from "@/lib/silogtran/sesion-servicio.ts";
 import {
   VALORES_USUARIO,
+  asignacionesUsuario,
+  camposCambioClave,
   camposUsuario,
+  grabadoRechazado,
   candidatosLogin,
   celularValido,
   claveValida,
@@ -17,7 +20,11 @@ import {
   parsearTercero,
   type DatosUsuario,
 } from "./datos.ts";
-import type { ResultadoCreacion, VistaConductor } from "./tipos.ts";
+import type {
+  ResultadoCambioClave,
+  ResultadoCreacion,
+  VistaConductor,
+} from "./tipos.ts";
 
 /*
  * Básicos › Usuario › Crear usuario Silogtran. Con la cuenta de servicio:
@@ -347,6 +354,112 @@ export async function crearUsuario(
         detalles: mensajes,
       },
       vista,
+    };
+  });
+}
+
+/**
+ * Cambia la clave del usuario que ya tiene el conductor: en su formulario de
+ * Silogtran llena clave, repetir clave y el motivo "Actualizacion contraseña".
+ * El usuario se ubica de nuevo por documento (no se confía en la pantalla) y,
+ * después de grabar, se verifica que sus grupos y centros de costo no cambien.
+ * Sin `claveNueva` usa la clave por defecto (SILOG_CLAVE_USUARIO_NUEVO).
+ */
+export async function cambiarClave(
+  actor: Actor,
+  documento: string,
+  claveNueva?: string,
+): Promise<{ resultado: ResultadoCambioClave; tercero?: string }> {
+  const clave = claveNueva || process.env.SILOG_CLAVE_USUARIO_NUEVO || "";
+  if (!claveValida(clave))
+    return {
+      resultado: {
+        estado: "error",
+        mensaje: claveNueva
+          ? "La clave no cumple la política de Silogtran: mínimo 6 caracteres, con número, mayúscula y minúscula, y solo letras y números."
+          : "La clave por defecto (SILOG_CLAVE_USUARIO_NUEVO) no está configurada o no cumple la política de Silogtran.",
+      },
+    };
+
+  if (MODO_DEMO)
+    return {
+      resultado: {
+        estado: "cambiada",
+        usuarioCodigo: "1234",
+        login: "CUSUARIO",
+        clave: claveNueva || "Demo2027",
+        estadoAnterior: "INACTIVO",
+        estadoUsuario: "ACTIVO",
+      },
+    };
+
+  return conSilogtran(actor, async (cli) => {
+    const ficha = await cli.fichaTerceroPorDocumento(documento);
+    const t = parsearTercero(ficha.html);
+    const tercero = t.codigo || ficha.codigo;
+    const usuario = await cli.buscarUsuario({ terceroCodigo: tercero });
+    if (!usuario)
+      return {
+        resultado: {
+          estado: "error",
+          mensaje: "El conductor no tiene usuario en Silogtran.",
+        },
+        tercero,
+      };
+    if (!usuario.codigo)
+      return {
+        resultado: {
+          estado: "error",
+          mensaje:
+            "El conductor tiene varios usuarios en Silogtran: cambia la clave allí.",
+        },
+        tercero,
+      };
+
+    // Clave, motivo y Estado ACTIVO (el valor sale del propio formulario)
+    const r = await cli.cambiarClaveUsuario(usuario.codigo, (formulario) =>
+      camposCambioClave(clave, formulario),
+    );
+    const antes = asignacionesUsuario(r.antes);
+    if (grabadoRechazado(r.html)) {
+      const mensajes = mensajesRespuesta(r.html);
+      return {
+        resultado: {
+          estado: "error",
+          mensaje:
+            "Silogtran no guardó el cambio. Revisa en Básicos › Usuario que el usuario tenga completos sus datos obligatorios (ciudad, centro caja, celular de 10 dígitos).",
+          detalles: mensajes,
+        },
+        tercero,
+      };
+    }
+
+    // Verificación: quedó ACTIVO y no cambiaron grupos ni centros de costo
+    const despues = asignacionesUsuario(await cli.fichaUsuario(usuario.codigo));
+    const igual = (a: string[], b: string[]) => a.join("|") === b.join("|");
+    const avisos: string[] = [];
+    if (despues.estado !== "ACTIVO")
+      avisos.push(
+        `El usuario quedó con estado ${despues.estado || "desconocido"}: márcalo ACTIVO en Silogtran.`,
+      );
+    if (
+      !igual(antes.grupos, despues.grupos) ||
+      !igual(antes.centrosCosto, despues.centrosCosto)
+    )
+      avisos.push(
+        `Sus grupos o centros de costo cambiaron (antes: ${[...antes.grupos, ...antes.centrosCosto].join(", ") || "ninguno"}; ahora: ${[...despues.grupos, ...despues.centrosCosto].join(", ") || "ninguno"}). Revísalo en Silogtran.`,
+      );
+    return {
+      resultado: {
+        estado: "cambiada",
+        usuarioCodigo: usuario.codigo,
+        login: despues.login || usuario.login,
+        clave,
+        estadoAnterior: antes.estado,
+        estadoUsuario: despues.estado,
+        ...(avisos.length && { aviso: avisos.join(" ") }),
+      },
+      tercero,
     };
   });
 }

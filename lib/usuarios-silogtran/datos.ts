@@ -17,6 +17,7 @@ export const VALORES_USUARIO = {
   centroCosto: "PRINCIPAL",
   grupo: "CONDUCTOR",
   motivo: "Creacion usuario",
+  motivoCambioClave: "Actualizacion contraseña",
 } as const;
 
 export interface TerceroSilogtran {
@@ -102,14 +103,7 @@ export function candidatosLogin(t: {
 
 export { loginValido } from "./tipos.ts";
 
-/**
- * Política de clave de Silogtran, la misma expresión de su validador
- * (validador_clave): mínimo 6, con número, mayúscula y minúscula, y SOLO
- * letras y números. Un símbolo (*, ., #…) hace que Silogtran responda
- * "El registro NO ha sido guardado!" sin decir por qué.
- */
-export const claveValida = (c: string) =>
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[a-zA-Z\d]{6,}$/.test(c);
+export { claveValida } from "./tipos.ts";
 
 /** Textos que una respuesta AJAX de PRADO pone en la página (Element.update). */
 export function textosCallback(respuesta: string): string[] {
@@ -250,3 +244,53 @@ export function codigoUsuarioRespuesta(url: string, html: string) {
     null
   );
 }
+
+/** Campos para cambiar la clave de un usuario existente (el resto queda como viene). */
+export function camposCambioClave(
+  clave: string,
+  /** Formulario actual del usuario: de ahí sale el valor de Estado ACTIVO. */
+  formulario: string,
+): Record<string, string> {
+  const m = (n: string) => `ctl0$MainModule$${n}`;
+  const activo = opcionesSelect(formulario, "estado_codigo").find(
+    (o) => o.texto.toUpperCase() === "ACTIVO",
+  );
+  if (!activo)
+    throw new Error(
+      "No se encontró el estado ACTIVO en el formulario del usuario.",
+    );
+  return {
+    [m("usuario_clave")]: clave,
+    [m("usuario_confirma_clave")]: clave,
+    [m("evento_justificacion_edicion")]: VALORES_USUARIO.motivoCambioClave,
+    // Con cada cambio de clave el usuario queda ACTIVO
+    [m("estado_codigo")]: activo.valor,
+  };
+}
+
+/** Login, grupos y centros de costo asignados de un usuario (su formulario de edición). */
+export function asignacionesUsuario(html: string) {
+  const $ = cheerio.load(html);
+  const lista = (n: string) =>
+    $(`select[name="ctl0$MainModule$${n}"] option`)
+      .toArray()
+      .map((o) => limpio($(o).text()))
+      .sort();
+  return {
+    login: limpio($('[name="ctl0$MainModule$usuario_login"]').attr("value")),
+    // Estado seleccionado (sin "selected", el navegador toma la primera opción)
+    estado: limpio(
+      (() => {
+        const sel = $('select[name="ctl0$MainModule$estado_codigo"]');
+        const elegida = sel.find("option[selected]").first();
+        return (elegida.length ? elegida : sel.find("option").first()).text();
+      })(),
+    ).toUpperCase(),
+    grupos: lista("usuarioGrupo_listB[]"),
+    centrosCosto: lista("centrosDeCosto_listB[]"),
+  };
+}
+
+/** Silogtran rechazó el grabado (un campo obligatorio vacío, clave fuera de política…). */
+export const grabadoRechazado = (html: string) =>
+  /el registro no ha sido guardado/i.test(html);

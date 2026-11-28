@@ -174,6 +174,17 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   escribirlo y ese se usa para "Usuario celular" (no se modifica la ficha del tercero).
 - **Usuario existente:** si `Basicos.Usuario.Buscar` por tercero trae un usuario, la consulta se
   corta ahí y la pantalla solo muestra ese login y su ID (sin proponer logins ni crear).
+- **Cambiar contraseña** (`POST /api/usuarios-silogtran/cambiar-clave`, con confirmación): ubica de
+  nuevo el usuario por documento, abre `Basicos.Usuario.Home&usuario_codigo=N` y graba solo clave,
+  repetir clave y el motivo `evento_justificacion_edicion` = "Actualizacion contraseña"; lo demás va
+  como lo envía el navegador sin tocarlo (en edición los ocultos de las listas dobles vienen vacíos =
+  sin cambios). Siempre deja **Estado = ACTIVO** (`estado_codigo`, el valor se toma de la opción
+  "ACTIVO" del propio formulario). Clave por defecto u otra escrita (misma política). Después de
+  grabar relee el usuario y avisa si no quedó ACTIVO o si cambiaron sus grupos o centros de costo; la
+  pantalla muestra el estado (y el anterior si cambió). Auditoría `usuario_silogtran.cambiar_clave`
+  con estado anterior y nuevo.
+- Las tarjetas para el conductor muestran solo la **app de checklist** (Android) y el **checklist web**
+  (iPhone o computador); la app de despachos se quitó.
 - **Registro público del conductor** (`/registro-conductor`, sin sesión; API
   `POST /api/publico/registro-conductor`, ambos en `PUBLIC_PATHS` del proxy). El conductor escribe su
   documento: si ya tiene usuario se le recuerda el login (nunca la clave) y dónde hacer el checklist;
