@@ -114,7 +114,7 @@ export function FormularioRegistro() {
         )}
 
         <div className="border-t pt-5">
-          <h2 className="mb-3 text-base font-semibold">
+          <h2 className="mb-3 text-center text-base font-semibold">
             ¿Dónde hago el checklist?
           </h2>
           <DondeChecklist />

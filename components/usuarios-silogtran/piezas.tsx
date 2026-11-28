@@ -115,13 +115,13 @@ function BotonEnlace({
 /** Dónde hacer el checklist: apps de Android o la web (iPhone y computador). */
 export function DondeChecklist() {
   return (
-    <div className="space-y-4">
+    <div className="space-y-5 text-center">
       <div>
         <h3 className="text-sm font-medium">Si tienes Android</h3>
         <p className="text-muted-foreground text-xs">
           Descarga la app e ingresa con tu usuario y contraseña.
         </p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="mx-auto mt-2 max-w-xs text-left">
           <BotonEnlace
             href={ENLACES_CONDUCTOR.appChecklist}
             icono={ClipboardCheck}
@@ -136,7 +136,7 @@ export function DondeChecklist() {
           Haz el checklist preoperacional desde la web, con el mismo usuario y
           contraseña.
         </p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="mx-auto mt-2 max-w-xs text-left">
           <BotonEnlace
             href={ENLACES_CONDUCTOR.checklistWeb}
             icono={Globe}
