@@ -30,6 +30,10 @@ const MANIFIESTO_PAGE = (codigo: string) =>
   `index.php?page=Despacho.Manifiesto_003.Home_111&manifiesto_codigo=${encodeURIComponent(codigo)}`;
 const CIUDAD_PAGE = (codigo: string) =>
   `index.php?page=Basicos.Ciudad.Home&ciudad_codigo=${encodeURIComponent(codigo)}`;
+// Básicos › Usuario (crear usuario de un conductor) y búsqueda de terceros
+const TERCERO_BUSCAR_PAGE = "index.php?page=Maestros.Tercero.Buscar";
+const USUARIO_PAGE = "index.php?page=Basicos.Usuario.Home";
+const USUARIO_BUSCAR_PAGE = "index.php?page=Basicos.Usuario.Buscar";
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
 
@@ -60,6 +64,28 @@ function decodificar(buf: Buffer, contentType: string) {
   } catch {
     return new TextDecoder("utf-8").decode(buf);
   }
+}
+
+/**
+ * Silogtran sirve sus páginas en ISO-8859-1 sin declararlo en la cabecera: el
+ * navegador lee y envía los formularios en latin1. Codifica igual que él
+ * (una Ñ viaja como %D1, no como UTF-8).
+ */
+function formularioLatin1(form: Record<string, string>) {
+  const cod = (s: string) =>
+    [...s]
+      .map((ch) => {
+        const c = ch.codePointAt(0) ?? 0;
+        if (/[A-Za-z0-9*\-._]/.test(ch)) return ch;
+        if (ch === " ") return "+";
+        // Lo que no existe en latin1 se manda como el navegador: entidad numérica
+        if (c > 255) return encodeURIComponent(`&#${c};`);
+        return `%${c.toString(16).toUpperCase().padStart(2, "0")}`;
+      })
+      .join("");
+  return Object.entries(form)
+    .map(([k, v]) => `${cod(k)}=${cod(v)}`)
+    .join("&");
 }
 
 /** Campos que el navegador enviaría en un postback PRADO (sin botones). */
@@ -147,7 +173,12 @@ export class Silogtran {
     {
       method = "GET",
       form = null,
-    }: { method?: string; form?: Record<string, string> | null } = {},
+      latin1 = false,
+    }: {
+      method?: string;
+      form?: Record<string, string> | null;
+      latin1?: boolean;
+    } = {},
   ): Promise<Respuesta> {
     let url = new URL(path, this.base);
     let wafIntentos = 0;
@@ -163,7 +194,11 @@ export class Silogtran {
       const res = await fetch(url, {
         method,
         headers,
-        body: form ? new URLSearchParams(form).toString() : undefined,
+        body: form
+          ? latin1
+            ? formularioLatin1(form)
+            : new URLSearchParams(form).toString()
+          : undefined,
         redirect: "manual",
         signal: AbortSignal.timeout(60_000),
       });
@@ -294,6 +329,22 @@ export class Silogtran {
     if (r.status >= 400)
       throw new SilogtranError(`Silogtran respondió HTTP ${r.status}.`);
     return { ...r, text: decodificar(r.body, r.type) };
+  }
+
+  /** Como html(), pero lee y envía en latin1 (nombres con Ñ y tildes intactos). */
+  private async htmlLatin1(
+    path: string,
+    opts: { method?: string; form?: Record<string, string> | null } = {},
+  ) {
+    const r = await this.request(path, { ...opts, latin1: true });
+    if (r.status >= 400)
+      throw new SilogtranError(`Silogtran respondió HTTP ${r.status}.`);
+    const text = r.body.toString("latin1");
+    if (esLogin(text))
+      throw new SilogtranError("La sesión de Silogtran expiró.", {
+        sesionExpirada: true,
+      });
+    return { ...r, text };
   }
 
   /** Serializa: PRADO guarda estado por sesión, una operación a la vez. */
@@ -579,6 +630,145 @@ export class Silogtran {
           "El Visor Log Interfaz RNDC de Silogtran no entregó el token de consulta.",
         );
       return token;
+    });
+  }
+
+  // ─── Básicos › Usuario: crear el usuario de un conductor ─────────────────
+
+  /**
+   * Busca un tercero por documento en Maestros.Tercero.Buscar. Con un único
+   * resultado Silogtran redirige a su ficha (Home_111&tercero_codigo=N).
+   */
+  fichaTerceroPorDocumento(documento: string) {
+    return this.enCola(async () => {
+      const pag = await this.htmlLatin1(TERCERO_BUSCAR_PAGE);
+      const { datos } = camposFormulario(pag.text);
+      Object.assign(datos, {
+        ctl0$MainModule$tercero_documento: documento,
+        PRADO_POSTBACK_TARGET: "ctl0$MainModule$ctl3",
+        ctl0$MainModule$ctl3: "Buscar",
+      });
+      const r = await this.htmlLatin1(TERCERO_BUSCAR_PAGE, {
+        method: "POST",
+        form: datos,
+      });
+      const codigo = /[?&]tercero_codigo=(\d+)/.exec(r.url)?.[1];
+      if (codigo) return { codigo, html: r.text };
+      if (/No se encontro Registros/i.test(r.text))
+        throw new SilogtranError(
+          `No existe un tercero con el documento ${documento} en Silogtran.`,
+        );
+      throw new SilogtranError(
+        `Hay varios terceros con el documento ${documento} en Silogtran: revísalo allí.`,
+      );
+    });
+  }
+
+  /**
+   * Usuario de Silogtran asociado a un tercero o con un login, por
+   * Basicos.Usuario.Buscar (con un único resultado redirige a su ficha).
+   * null si no hay ninguno; código vacío si hay varios.
+   */
+  buscarUsuario(filtro: { terceroCodigo: string } | { login: string }) {
+    return this.enCola(async () => {
+      const pag = await this.htmlLatin1(USUARIO_BUSCAR_PAGE);
+      const { datos } = camposFormulario(pag.text);
+      if ("terceroCodigo" in filtro) {
+        datos["ctl0$MainModule$tercero_codigo"] = filtro.terceroCodigo;
+        datos["ctl0$MainModule$tercero_codigo$IDHidden"] = filtro.terceroCodigo;
+      } else datos["ctl0$MainModule$usuario_login"] = filtro.login;
+      Object.assign(datos, {
+        PRADO_POSTBACK_TARGET: "ctl0$MainModule$ctl1",
+        ctl0$MainModule$ctl1: "Buscar",
+      });
+      const r = await this.htmlLatin1(USUARIO_BUSCAR_PAGE, {
+        method: "POST",
+        form: datos,
+      });
+      const codigo = /[?&]usuario_codigo=(\d+)/.exec(r.url)?.[1];
+      if (codigo) {
+        const $ = cheerio.load(r.text);
+        const valor = (n: string) =>
+          $(`[name="ctl0$MainModule$${n}"]`).attr("value")?.trim() ?? "";
+        return {
+          codigo,
+          login: valor("usuario_login"),
+          nombre: valor("usuario_nombre"),
+          terceroCodigo: valor("tercero_codigo$IDHidden"),
+        };
+      }
+      if (/No se encontro Registros/i.test(r.text)) return null;
+      return { codigo: "", login: "", nombre: "", terceroCodigo: "" };
+    });
+  }
+
+  /**
+   * Formulario vacío de usuario y, sobre él, las llamadas AJAX que haría el
+   * navegador: validar logins (al salir del campo) y pedir sugerencias de los
+   * autocompletar (ciudad, centro de caja). Solo consultan; no graban nada.
+   */
+  consultarFormularioUsuario(consulta: {
+    logins: string[];
+    sugerencias: { campo: string; texto: string }[];
+  }) {
+    return this.enCola(async () => {
+      const pag = await this.htmlLatin1(USUARIO_PAGE);
+      const { datos } = camposFormulario(pag.text);
+      const callback = async (
+        campos: Record<string, string>,
+        target: string,
+        parametro: unknown,
+      ) => {
+        const r = await this.htmlLatin1(USUARIO_PAGE, {
+          method: "POST",
+          form: {
+            ...datos,
+            ...campos,
+            PRADO_CALLBACK_TARGET: target,
+            PRADO_CALLBACK_PARAMETER: JSON.stringify(parametro),
+          },
+        });
+        return r.text;
+      };
+      const logins: Record<string, string> = {};
+      for (const login of consulta.logins)
+        logins[login] = await callback(
+          { ctl0$MainModule$usuario_login: login },
+          "ctl0$MainModule$event_login",
+          null,
+        );
+      const sugerencias: string[] = [];
+      for (const { campo, texto } of consulta.sugerencias)
+        sugerencias.push(
+          await callback(
+            { [`ctl0$MainModule$${campo}`]: texto },
+            `ctl0$MainModule$${campo}`,
+            [texto, 0, "__CAutoComplete_onSuggest__"],
+          ),
+        );
+      return { html: pag.text, logins, sugerencias };
+    });
+  }
+
+  /**
+   * Graba un usuario NUEVO en Basicos.Usuario.Home ("Grabar Usuario") con los
+   * campos dados sobre el formulario vacío. Devuelve la respuesta tal cual.
+   * Irreversible: quien llama ya verificó que no exista el login ni el usuario.
+   */
+  grabarUsuario(campos: Record<string, string>) {
+    return this.enCola(async () => {
+      const pag = await this.htmlLatin1(USUARIO_PAGE);
+      const { datos } = camposFormulario(pag.text);
+      const r = await this.htmlLatin1(USUARIO_PAGE, {
+        method: "POST",
+        form: {
+          ...datos,
+          ...campos,
+          PRADO_POSTBACK_TARGET: "ctl0$MainModule$grabar",
+          ctl0$MainModule$grabar: "Grabar Usuario",
+        },
+      });
+      return { url: r.url, html: r.text };
     });
   }
 

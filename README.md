@@ -29,6 +29,7 @@ Antes, cada herramienta era una aplicación aparte, con su propio acceso. El por
 | **Financiero** | Factura | En construcción |
 | | Transferencia › **Migración anticipo SAP** | ✅ Funcionando |
 | **Maestros** | Vehículo › **Generar ficha técnica** | ✅ Funcionando |
+| **Básicos** | Usuario › **Crear usuario Silogtran** | 🆕 Nuevo |
 | **Estudios** | **Solicitar** · **Mis solicitudes** · **Verificar** · **Historial** | ✅ Funcionando (TusDatos real o modo simulado) |
 | **Auditoría** | **Visor de logs** | ✅ Funcionando |
 | **Configuración** | **Roles** · **Usuarios** | ✅ Funcionando |
@@ -39,6 +40,10 @@ Antes, cada herramienta era una aplicación aparte, con su propio acceso. El por
 - **Generar ficha técnica** (Maestros › Vehículo) — se escriben o pegan placas y el portal trae de
   Silogtran la ficha del vehículo y la de su conductor. Se pueden ver en pantalla, descargar en PDF
   (todas juntas en un ZIP) o exportar a Excel. *(Antes era la app FVE-C.)*
+- **Crear usuario Silogtran** (Básicos › Usuario) — se escribe el documento de un conductor que ya
+  existe como tercero; el portal arma el usuario (login, ciudad, celular, área Solo consulta, grupo
+  Conductor…), lo crea en Silogtran tras confirmar y entrega las credenciales con los enlaces de las
+  apps y un mensaje listo para enviarle al conductor.
 - **Migración anticipo SAP** (Financiero › Transferencia) — se pegan planillas o consolidados de
   transferencia; el portal busca los anticipos de flota de terceros en Silogtran, los reenvía a SAP
   y confirma el resultado. No reenvía lo que ya está migrado ni lo repetido. Resultado exportable a
@@ -151,6 +156,7 @@ npm run dev          # http://localhost:3000
   - `npm run test:sicetac` — página del ministerio + ajuste del XML.
   - `npm run test:cumplidos` — página de cumplidos y radicación.
   - `npm run test:estudios` — respuestas de TusDatos contra un servidor falso.
+  - `npm run test:usuarios-silogtran` — ficha del tercero, login y formulario de usuario (sin conexión).
   - `npm run probar:waf` — diagnóstico del firewall de Silogtran.
   - `npm run probar:sicetac` — cálculo contra el portal SICETAC en vivo.
 - Revisión: `npm run lint` · `npm run type-check` · `npm run build`.

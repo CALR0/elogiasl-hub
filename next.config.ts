@@ -28,6 +28,8 @@ const nextConfig: NextConfig = {
     "/api/anticipos/**": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/sicetac/**": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/cumplidos/**": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/usuarios-silogtran/**": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/publico/**": ["./node_modules/@sparticuz/chromium/bin/**"],
   },
   experimental: {
     authInterrupts: true, // forbidden() / unauthorized() en lib/auth.ts

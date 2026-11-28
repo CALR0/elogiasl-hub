@@ -11,6 +11,9 @@ const PUBLIC_PATHS = [
   // Lo llama un servicio de confianza (CADI) con x-api-key; se autoriza en el
   // route (autorizarServicio), por eso el proxy no exige sesión de navegador.
   "/api/anticipos/procesar",
+  // Registro público del conductor (crea su usuario de Silogtran con su documento)
+  "/registro-conductor",
+  "/api/publico",
 ];
 
 /**

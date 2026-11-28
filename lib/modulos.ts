@@ -32,6 +32,9 @@ export type IconoModulo =
   | "transferencia"
   | "anticipo"
   | "maestros"
+  | "basicos"
+  | "usuario"
+  | "crear-usuario"
   | "vehiculo"
   | "ficha"
   | "estudios"
@@ -175,6 +178,30 @@ export const MODULOS: readonly NodoModulo[] = [
               nombre: "FVE-C · Ficha de vehículos y conductores",
               repo: "https://github.com/CALR0/fvec-elogia",
             },
+          },
+        ],
+      },
+    ],
+  },
+  {
+    clave: "basicos",
+    nombre: "Básicos",
+    descripcion: "Tablas básicas de Silogtran.",
+    icono: "basicos",
+    hijos: [
+      {
+        clave: "basicos.usuario",
+        nombre: "Usuario",
+        descripcion: "Usuarios de Silogtran.",
+        icono: "usuario",
+        hijos: [
+          {
+            clave: "basicos.usuario.crear-usuario-silogtran",
+            nombre: "Crear usuario Silogtran",
+            descripcion:
+              "Crea en Silogtran el usuario de un conductor que ya existe como tercero, buscado por documento.",
+            icono: "crear-usuario",
+            estado: "disponible",
           },
         ],
       },

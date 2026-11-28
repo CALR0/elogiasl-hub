@@ -21,7 +21,10 @@ import {
   Settings,
   ShieldCheck,
   Truck,
+  UserCog,
+  UserPlus,
   Users,
+  Boxes,
   type LucideIcon,
 } from "lucide-react";
 import type { IconoModulo as Nombre } from "@/lib/modulos";
@@ -45,6 +48,9 @@ const ICONOS: Record<Nombre, LucideIcon> = {
   maestros: Database,
   vehiculo: CarFront,
   ficha: FileDown,
+  basicos: Boxes,
+  usuario: UserCog,
+  "crear-usuario": UserPlus,
   estudios: ShieldCheck,
   solicitar: FilePlus,
   solicitudes: ListChecks,

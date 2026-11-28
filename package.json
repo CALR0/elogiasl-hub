@@ -23,7 +23,8 @@
     "probar:sicetac": "node --experimental-strip-types --no-warnings scripts/probar-sicetac.ts",
     "test:sicetac": "node --experimental-strip-types --no-warnings scripts/probar-sicetac-xml.ts",
     "test:cumplidos": "node --experimental-strip-types --no-warnings scripts/probar-cumplidos.ts",
-    "test:estudios": "node --conditions=react-server --experimental-strip-types --no-warnings scripts/probar-estudios.ts"
+    "test:estudios": "node --conditions=react-server --experimental-strip-types --no-warnings scripts/probar-estudios.ts",
+    "test:usuarios-silogtran": "node --experimental-strip-types --no-warnings scripts/probar-usuarios-silogtran.ts"
   },
   "dependencies": {
     "@sparticuz/chromium": "^153.0.0",

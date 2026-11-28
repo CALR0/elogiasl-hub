@@ -28,6 +28,10 @@ export const ACCIONES_AUDITORIA: Record<string, string> = {
   "sicetac.calcular": "Calculó el SICETAC de un manifiesto",
   "manifiesto.expedir": "Expidió un manifiesto ante el Ministerio",
   "cumplido.migrar": "Migró un cumplido al RNDC",
+  "usuario_silogtran.consultar":
+    "Consultó un conductor para crear su usuario en Silogtran",
+  "conductor.registro": "Registro público de un conductor (usuario Silogtran)",
+  "usuario_silogtran.crear": "Creó el usuario de un conductor en Silogtran",
   "trafico.consultar": "Consultó un vehículo o viaje en Control T",
   "estudio.solicitar": "Solicitó un estudio",
   "estudio.consulta": "Resultado de una consulta de estudio",

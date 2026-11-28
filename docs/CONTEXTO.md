@@ -1,7 +1,7 @@
 # soporte-elogiasl (Elogia HUB) — Contexto y hoja de ruta
 
 > Proyecto y dominio: **soporte-elogiasl**. Nombre visible en la página: **Elogia HUB** (`lib/config.ts`).
-> Última actualización: 2026-11-11.
+> Última actualización: 2026-11-28.
 > Resumen para usuarios: [README.md](../README.md).
 
 ## 1. Qué es
@@ -36,6 +36,7 @@ Despacho        › Manifiesto › Expedir manifiesto SICETAC                 (d
 Financiero      › Factura                                                 (en construcción)
                 › Transferencia › Migración anticipo SAP                  (disponible ← SMA)
 Maestros        › Vehículo › Generar ficha técnica                        (disponible ← FVE-C)
+Básicos         › Usuario › Crear usuario Silogtran                       (disponible)
 Estudios        › Solicitar · Mis solicitudes · Verificar · Historial     (disponible ← elogix; TusDatos real o simulado)
 Auditoría       › Visor de logs                                           (disponible)
 Configuración   › Roles · Usuarios                                        (disponible)
@@ -144,6 +145,58 @@ registra qué usuario hizo cada consulta.
 - Placa inexistente: la fila muestra el mensaje real de Silogtran ("No existe un vehículo con la
   placa … en Silogtran."). No hay modo de prueba: siempre consulta Silogtran.
 - Vercel: Node **24.x**; `next.config.ts` incluye en la función las fuentes de PDFKit y el Chromium.
+
+### Básicos › Usuario › Crear usuario Silogtran — nuevo (2026-11-28)
+Crea en Silogtran el usuario de un **conductor que ya existe como tercero**, buscado por documento.
+Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks PRADO):
+- **Buscar** (`POST /api/usuarios-silogtran/consultar`, solo lee):
+  `Maestros.Tercero.Buscar` por `tercero_documento` → con un resultado redirige a
+  `Maestros.Tercero.Home_111&tercero_codigo=N` (ficha: nombres, apellidos, `tercero_celular1`, ciudad,
+  casilla Conductor). `Basicos.Usuario.Buscar` por tercero → ¿ya tiene usuario? Sobre el formulario
+  vacío `Basicos.Usuario.Home`: callback `event_login` (el mismo del navegador al salir del campo;
+  responde "Ya existe un Usuario con este Login …") y autocompletar `CAutoComplete`
+  (`[texto, 0, "__CAutoComplete_onSuggest__"]`) para ciudad y centro de caja.
+- **Crear** (`POST /api/usuarios-silogtran/crear`, confirmación en pantalla): vuelve a consultar
+  todo en el servidor (no confía en la pantalla), "Grabar Usuario" y confirma buscando el login.
+  Valores: login = inicial del nombre + primer apellido sin tildes ni Ñ (`jramirez`; si existe,
+  + inicial del 2.º apellido, + inicial del 2.º nombre, o un número; editable en pantalla), nombre
+  completo, clave `SILOG_CLAVE_USUARIO_NUEVO`, ciudad del conductor (Santa Marta si Silogtran no la
+  encuentra), centro caja PRINCIPAL, área SOLO CONSULTA (`area_codigo=0`), tercero (`IDHidden` =
+  código interno), ingreso certificado NO, restricción horario NO, usuario celular = Celular1 (10
+  dígitos), centro de costo PRINCIPAL y grupo CONDUCTOR. Las listas dobles ("Pasa >") no envían el
+  select: el JS (`CParejaListBox`) deja en `…_hiddenA`/`…_hiddenB` `valor:undefined_TEXTO` separados
+  por `;`, y eso es lo que se envía. El "motivo de la actualización" (`evento_justificacion_edicion`)
+  solo existe al editar un usuario; se envía "Creacion usuario" y en uno nuevo PRADO lo ignora.
+- La clave debe cumplir el validador de Silogtran `^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[a-zA-Z\d]{6,}$`
+  (solo letras y números). Con un símbolo (p. ej. `*`) Silogtran responde solo "El registro NO ha
+  sido guardado!" (así falló la primera prueba real, 2026-11-28); `claveValida` lo frena antes.
+- **Celular:** si el `Celular1` de Silogtran no tiene 10 dígitos (o está vacío), la pantalla pide
+  escribirlo y ese se usa para "Usuario celular" (no se modifica la ficha del tercero).
+- **Usuario existente:** si `Basicos.Usuario.Buscar` por tercero trae un usuario, la consulta se
+  corta ahí y la pantalla solo muestra ese login y su ID (sin proponer logins ni crear).
+- **Registro público del conductor** (`/registro-conductor`, sin sesión; API
+  `POST /api/publico/registro-conductor`, ambos en `PUBLIC_PATHS` del proxy). El conductor escribe su
+  documento: si ya tiene usuario se le recuerda el login (nunca la clave) y dónde hacer el checklist;
+  si no, se crea con el primer login libre y se le muestran usuario y contraseña; si Silogtran no tiene
+  su celular, se lo pide. Solo devuelve el primer nombre (nunca nombre completo ni documento), mismo
+  mensaje si el documento no existe o no es conductor, máximo 5 intentos por IP cada 15 min y 60 por
+  hora en total (contados en `audit_logs`, acción `conductor.registro`, sin migración), solo desde la
+  propia página (Origin + `x-portal`). Se apaga con `REGISTRO_CONDUCTOR_PUBLICO=false`. El enlace se
+  copia desde la pantalla interna. Riesgo asumido (decisión del usuario, 2026-11-28): con solo el
+  documento, quien lo conozca puede crear el usuario de ese conductor y ver su login; la clave inicial
+  es la misma para todos. Código: `lib/usuarios-silogtran/registro-publico.ts`,
+  `app/registro-conductor/`, piezas compartidas en `components/usuarios-silogtran/piezas.tsx`.
+- No se crea si: ya tiene usuario, no es Conductor, el celular no tiene 10 dígitos, todos los
+  logins candidatos existen o falta un valor fijo en Silogtran.
+- **Latin1:** Silogtran sirve ISO-8859-1 sin declararlo en la cabecera (la Ñ es el byte `0xD1`).
+  Este flujo lee y envía en latin1 (`htmlLatin1` y `formularioLatin1` en `lib/silogtran/cliente.ts`);
+  los demás módulos siguen igual.
+- Éxito: ID del usuario, credenciales con botón copiar, botones a Google Play (app de despachos y de
+  checklist), enlace al checklist web y "Copiar mensaje para el conductor" (`exito.tsx`).
+- Código: `lib/usuarios-silogtran/{datos,servicio,tipos}.ts`, pantalla
+  `app/(plataforma)/basicos/usuario/crear-usuario-silogtran/`. Prueba sin conexión:
+  `npm run test:usuarios-silogtran`. Auditoría: `usuario_silogtran.consultar` y
+  `usuario_silogtran.crear` (sin la clave). Migración `20261128000000_basicos_crear_usuario_silogtran.sql`.
 
 ### Financiero › Transferencia › Migración anticipo SAP (SMA) — migrado
 - Pantalla: `app/(plataforma)/financiero/transferencia/migracion-anticipo-sap/` (por planilla o
@@ -517,13 +570,14 @@ manifiestos del Ministerio (RNDC vía Colombia Software), SICETAC o no.
 1. `npm install` · `npm run dev`. Sin variables de Supabase arranca en **modo demostración**.
 2. Supabase → SQL Editor → pegar, en orden, los archivos de `supabase/migrations/`
    (todos, por orden de nombre; el último a hoy es
-   `20261110000000_estudios_prop_remolque_en_solicitud`).
+   `20261128000000_basicos_crear_usuario_silogtran`).
 3. Authentication → desactivar "Allow new users to sign up"; Users → crear el primer usuario (Auto
    Confirm) y correr `supabase/seed.sql` con su correo.
 4. `.env` (o `.env.local`) a partir de `.env.example`: Supabase, `SESSION_SECRET`, cuenta de servicio
    de Silogtran (`SILOG_USUARIO`/`SILOG_CLAVE`), `WAF_CHROME_PATH` (solo local), `X_API_KEY` de AWS,
    `RNDC_USUARIO`/`RNDC_CLAVE`, `CONTROLT_USUARIO`/`CONTROLT_CLAVE`,
-   `TUSDATOS_USUARIO`/`TUSDATOS_CLAVE` y `GEMINI_API_KEY` (opcional; sin ella se oculta Elia).
+   `TUSDATOS_USUARIO`/`TUSDATOS_CLAVE`, `SILOG_CLAVE_USUARIO_NUEVO` (clave inicial de los usuarios de
+   conductores) y `GEMINI_API_KEY` (opcional; sin ella se oculta Elia).
 5. Vercel (desplegado en https://elogiasl-hub.vercel.app): repo importado, **Node.js 24.x**,
    región de funciones **pdx1** (la misma de Supabase, us-west-2), las mismas variables salvo
    `WAF_CHROME_PATH` y el mismo `SESSION_SECRET` que en local (comparten la sesión de Silogtran
@@ -555,6 +609,10 @@ pantalla.
 - ✅ Configuración › Roles y Usuarios (incluye accesos individuales por usuario).
 - ✅ Auditoría › Visor de logs (filtros, paginación, detalle, CSV, en vivo).
 - ✅ Maestros › Vehículo › **Generar ficha técnica** (ex FVE-C).
+- 🆕 Básicos › Usuario › **Crear usuario Silogtran** (2026-11-28): en el repositorio, pendiente de
+  aplicar la migración `20261128000000_basicos_crear_usuario_silogtran`, configurar
+  `SILOG_CLAVE_USUARIO_NUEVO` en Vercel, dar el acceso en Roles y hacer la primera creación real
+  (la búsqueda ya se probó contra Silogtran con 1070973966; "Grabar Usuario" aún no).
 - ✅ Financiero › Transferencia › **Migración anticipo SAP** (ex SMA).
 - ✅ Despacho › Manifiesto › **Expedir manifiesto SICETAC**.
 - ✅ Despacho › Cumplido manifiesto › **Migración cumplido RNDC** (cumple antes las remesas sin
@@ -580,7 +638,8 @@ pantalla.
 **Módulos en construcción:** Financiero › Factura.
 
 **Pruebas:** `db:test` (80), `test:fichas`, `test:anticipos`, `test:sicetac`, `test:cumplidos`,
-`test:estudios` (respuestas de TusDatos y cliente contra un servidor falso, sin créditos), `probar:waf`.
+`test:estudios` (respuestas de TusDatos y cliente contra un servidor falso, sin créditos),
+`test:usuarios-silogtran` (ficha, login y formulario de usuario, sin conexión), `probar:waf`.
 
 **Pendiente (mejoras, no bloqueantes):**
 - ⏭️ Estudios: webhook de TusDatos para no depender de que alguien tenga una pantalla de
