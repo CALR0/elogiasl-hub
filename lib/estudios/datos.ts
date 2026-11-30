@@ -1,6 +1,7 @@
 import "server-only";
 import { getUsuarioActual } from "@/lib/auth";
 import { MODO_DEMO } from "@/lib/demo";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { almacenEstudios, aResumen } from "./demo";
 import { PESO_NIVEL, urlReporteTusDatos } from "./resultado.ts";
@@ -118,7 +119,12 @@ export async function listarMisSolicitudes(): Promise<SolicitudResumen[]> {
     console.error("[estudios]", error);
     return [];
   }
-  return (data as unknown as FilaMisRaw[]).map((f) => ({
+  const filas = data as unknown as FilaMisRaw[];
+  // El dueño no tiene permiso para leer estudio_hallazgos (RLS), pero sí puede
+  // ver cuántos hubo y de qué nivel sin ver la descripción: lo pedimos con la
+  // admin client restringiendo por los ids de SUS solicitudes.
+  const conteos = await conteoHallazgosPorSolicitud(filas.map((f) => f.id));
+  return filas.map((f) => ({
     id: f.id,
     numero: f.numero,
     modulo: moduloDe(f.tipo_documento),
@@ -130,7 +136,47 @@ export async function listarMisSolicitudes(): Promise<SolicitudResumen[]> {
     comentario: f.comentario_verificador ?? null,
     decididaAt: f.decidida_at ?? null,
     entrada: entradaDe(f),
+    conteoHallazgos: conteos.get(f.id)?.conteo ?? {},
+    totalHallazgos: conteos.get(f.id)?.total ?? 0,
   }));
+}
+
+type ConteoNivel = Partial<
+  Record<Exclude<NivelHallazgo, "sin_hallazgo">, number>
+>;
+
+/**
+ * Cuenta los hallazgos por nivel para cada solicitud. Usa la admin client
+ * porque la RLS de `estudio_hallazgos` bloquea al solicitante; no expone la
+ * descripción, solo el conteo por nivel.
+ */
+async function conteoHallazgosPorSolicitud(
+  solicitudIds: string[],
+): Promise<Map<string, { conteo: ConteoNivel; total: number }>> {
+  const r = new Map<string, { conteo: ConteoNivel; total: number }>();
+  if (solicitudIds.length === 0) return r;
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("estudio_hallazgos")
+    .select("nivel, estudio_consultas!inner(solicitud_id)")
+    .in("estudio_consultas.solicitud_id", solicitudIds);
+  if (error) {
+    console.error("[estudios]", error);
+    return r;
+  }
+  type Fila = {
+    nivel: Exclude<NivelHallazgo, "sin_hallazgo">;
+    estudio_consultas: { solicitud_id: string } | null;
+  };
+  for (const h of (data ?? []) as unknown as Fila[]) {
+    const sid = h.estudio_consultas?.solicitud_id;
+    if (!sid) continue;
+    const entry = r.get(sid) ?? { conteo: {}, total: 0 };
+    entry.conteo[h.nivel] = (entry.conteo[h.nivel] ?? 0) + 1;
+    entry.total++;
+    r.set(sid, entry);
+  }
+  return r;
 }
 
 /** Fila para la bandeja del verificador (sin hallazgos individuales). */

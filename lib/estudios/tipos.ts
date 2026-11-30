@@ -44,7 +44,12 @@ export interface EntradaSolicitud {
   incluirAntecedentes: boolean;
 }
 
-/** Fila de "Mis solicitudes": sin hallazgos ni fuentes. */
+/**
+ * Fila de "Mis solicitudes": sin fuentes y sin descripción de los hallazgos.
+ * Lleva el conteo de hallazgos por nivel (alto/medio/bajo/info), igual que la
+ * tarjeta del verificador, para que el solicitante vea el panorama sin ver el
+ * texto de cada uno.
+ */
 export interface SolicitudResumen {
   id: string;
   numero: number;
@@ -57,6 +62,10 @@ export interface SolicitudResumen {
   comentario: string | null;
   decididaAt: string | null;
   entrada: EntradaSolicitud;
+  /** Conteos por nivel (solo niveles con al menos uno). */
+  conteoHallazgos: Partial<Record<Exclude<NivelHallazgo, "sin_hallazgo">, number>>;
+  /** Total de hallazgos; 0 cuando aún no hay o cuando la consulta no los tuvo. */
+  totalHallazgos: number;
 }
 
 /**

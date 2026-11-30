@@ -469,7 +469,13 @@ política "verificador lee todas" también se aplica a quien tiene `estudios.ver
 que viera solicitudes ajenas en su bandeja de "Mis solicitudes". Cada fila muestra una pastilla
 "Individual" o "Combo" según si el estudio tiene tenedor, conductor, remolque o antecedentes; al
 hacer clic la fila se expande y muestra los datos que escribió el solicitante (placa, tipos y
-números de documento de cada persona y del remolque). Nunca muestra fuentes ni hallazgos.
+números de documento de cada persona y del remolque). En el detalle, debajo de los datos
+diligenciados, muestra el **conteo de hallazgos por nivel** (Alto / Medio / Bajo / Informativo)
+igual que la tarjeta del verificador, pero solo la cantidad: nunca la descripción, la fuente ni
+las sugerencias. Los conteos se leen con la admin client (RLS bloquea `estudio_hallazgos` para el
+solicitante) restringidos a los ids de las solicitudes del propio usuario
+(`conteoHallazgosPorSolicitud` en `lib/estudios/datos.ts`); el detalle se oculta mientras la
+solicitud aún está en proceso o quedó en error.
 
 ### 6.5.1 Combo en bandeja e historial
 La bandeja de Verificar e Historial también muestran la pastilla "Combo" al lado del número de

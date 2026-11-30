@@ -14,9 +14,14 @@ import {
   X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { PastillaNivel } from "@/components/estudios/pastilla-nivel";
 import { Input } from "@/components/ui/field";
 import { Paginacion, usePaginacion } from "@/components/ui/paginacion";
-import { ESTADOS, type SolicitudResumen } from "@/lib/estudios/tipos";
+import {
+  ESTADOS,
+  type NivelHallazgo,
+  type SolicitudResumen,
+} from "@/lib/estudios/tipos";
 import { cx, fechaHora } from "@/lib/utils";
 
 /** Lista paginada de "Mis solicitudes" (sin resultados ni hallazgos). */
@@ -203,6 +208,62 @@ function Detalle({
           <ShieldCheck className="size-3.5" aria-hidden />
           Incluye consulta de antecedentes de las personas.
         </p>
+      )}
+      <ResumenHallazgos resumen={resumen} />
+    </div>
+  );
+}
+
+/**
+ * Muestra el total y los conteos por nivel (solo cantidad, sin descripción),
+ * similar a la tarjeta del verificador. Se oculta si el estudio aún no ha sido
+ * consultado o si no hay hallazgos registrados.
+ */
+function ResumenHallazgos({ resumen }: { resumen: SolicitudResumen }) {
+  const { estado, totalHallazgos, conteoHallazgos } = resumen;
+  const noFinalizado =
+    estado === "enviada" || estado === "procesando" || estado === "error";
+  if (noFinalizado) return null;
+  const niveles: Exclude<NivelHallazgo, "sin_hallazgo">[] = [
+    "alto",
+    "medio",
+    "bajo",
+    "info",
+  ];
+  return (
+    <div className="bg-card mt-4 rounded-lg border px-3 py-2.5">
+      <p className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+        Hallazgos
+      </p>
+      {totalHallazgos === 0 ? (
+        <p className="mt-1 flex items-center gap-2">
+          <PastillaNivel nivel="sin_hallazgo" tamaño="sm" />
+        </p>
+      ) : (
+        <>
+          <p className="mt-0.5 flex items-baseline gap-1.5">
+            <span className="text-xl font-semibold tabular-nums">
+              {totalHallazgos}
+            </span>
+            <span className="text-muted-foreground text-xs">
+              {totalHallazgos === 1 ? "encontrado" : "encontrados"}
+            </span>
+          </p>
+          <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1">
+            {niveles.map((n) => {
+              const c = conteoHallazgos[n] ?? 0;
+              if (c === 0) return null;
+              return (
+                <span key={n} className="inline-flex items-center gap-1">
+                  <PastillaNivel nivel={n} tamaño="sm" />
+                  <span className="text-xs font-semibold tabular-nums">
+                    {c}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );

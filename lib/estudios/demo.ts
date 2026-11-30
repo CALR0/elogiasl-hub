@@ -1,5 +1,5 @@
 import "server-only";
-import type { Estudio, SolicitudResumen } from "./tipos";
+import type { Estudio, NivelHallazgo, SolicitudResumen } from "./tipos";
 
 /**
  * Almacén en memoria para MODO DEMO. Se guarda en globalThis para sobrevivir
@@ -23,8 +23,17 @@ export function almacenEstudios(): AlmacenEstudios {
   return g[CLAVE];
 }
 
-/** Proyecta Estudio → fila de "Mis solicitudes" (sin resultados). */
+/** Proyecta Estudio → fila de "Mis solicitudes" (sin descripción de hallazgos). */
 export function aResumen(e: Estudio): SolicitudResumen {
+  const conteo: Partial<Record<Exclude<NivelHallazgo, "sin_hallazgo">, number>> =
+    {};
+  let total = 0;
+  for (const c of e.consultas) {
+    for (const h of c.hallazgos) {
+      conteo[h.nivel] = (conteo[h.nivel] ?? 0) + 1;
+      total++;
+    }
+  }
   return {
     id: e.id,
     numero: e.numero,
@@ -49,5 +58,7 @@ export function aResumen(e: Estudio): SolicitudResumen {
       documentoPropietarioRemolque: null,
       incluirAntecedentes: false,
     },
+    conteoHallazgos: conteo,
+    totalHallazgos: total,
   };
 }
