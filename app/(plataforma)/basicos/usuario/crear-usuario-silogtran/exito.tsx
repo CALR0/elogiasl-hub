@@ -18,6 +18,8 @@ type Creado = Extract<ResultadoCreacion, { estado: "creado" }>;
 export function mensajeConductor(r: Creado) {
   const primero = r.nombre.split(" ")[0] ?? "";
   const nombre = primero.charAt(0) + primero.slice(1).toLowerCase();
+  const origen =
+    typeof window !== "undefined" ? window.location.origin : "";
   return [
     `Hola ${nombre}, ya tienes usuario en Silogtran.`,
     "",
@@ -28,6 +30,8 @@ export function mensajeConductor(r: Creado) {
     "",
     "¿iPhone o computador? Haz el checklist preoperacional en la web con tu usuario y contraseña:",
     ENLACES_CONDUCTOR.checklistWeb,
+    "",
+    `Manual proceso checklist (PDF): ${origen}${ENLACES_CONDUCTOR.manualChecklist}`,
   ].join("\n");
 }
 

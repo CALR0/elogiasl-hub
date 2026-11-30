@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  BookOpen,
   Check,
   ClipboardCheck,
   Copy,
@@ -142,6 +143,20 @@ export function DondeChecklist() {
             icono={Globe}
             titulo="Checklist web"
             detalle="Abrir en el navegador"
+          />
+        </div>
+      </div>
+      <div>
+        <h3 className="text-sm font-medium">¿Cómo se hace el checklist?</h3>
+        <p className="text-muted-foreground text-xs">
+          Guía paso a paso para el conductor, en PDF.
+        </p>
+        <div className="mx-auto mt-2 max-w-xs text-left">
+          <BotonEnlace
+            href={ENLACES_CONDUCTOR.manualChecklist}
+            icono={BookOpen}
+            titulo="Manual proceso checklist"
+            detalle="Abrir o descargar PDF"
           />
         </div>
       </div>

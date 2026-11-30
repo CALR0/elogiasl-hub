@@ -84,4 +84,5 @@ export const ENLACES_CONDUCTOR = {
     "https://play.google.com/store/apps/details?id=co.colombiasoftware.silogtranchecklist",
   checklistWeb:
     "https://construproyec.colombiasoftware.net/index.php?page=Despacho.Checklist.Home",
+  manualChecklist: "/manuales/manual-checklist-preoperacional-conductores.pdf",
 } as const;

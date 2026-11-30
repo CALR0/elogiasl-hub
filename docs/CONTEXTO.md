@@ -183,8 +183,13 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   grabar relee el usuario y avisa si no quedó ACTIVO o si cambiaron sus grupos o centros de costo; la
   pantalla muestra el estado (y el anterior si cambió). Auditoría `usuario_silogtran.cambiar_clave`
   con estado anterior y nuevo.
-- Las tarjetas para el conductor muestran solo la **app de checklist** (Android) y el **checklist web**
-  (iPhone o computador); la app de despachos se quitó.
+- Las tarjetas para el conductor muestran la **app de checklist** (Android), el **checklist web**
+  (iPhone o computador) y el **Manual proceso checklist** (PDF en
+  `public/manuales/manual-checklist-preoperacional-conductores.pdf`, servido estático en
+  `/manuales/manual-checklist-preoperacional-conductores.pdf`). La app de despachos se quitó.
+  El manual sale en los tres momentos donde aparece `DondeChecklist`: éxito al crear, registro
+  público cuando se crea y cuando el usuario ya existía; y se adjunta también a "Copiar mensaje
+  para el conductor" con URL absoluta.
 - **Registro público del conductor** (`/registro-conductor`, sin sesión; API
   `POST /api/publico/registro-conductor`, ambos en `PUBLIC_PATHS` del proxy). El conductor escribe su
   documento: si ya tiene usuario se le recuerda el login (nunca la clave) y dónde hacer el checklist;
