@@ -55,6 +55,7 @@ export async function POST(req: Request) {
         ...(traza.consultaPosterior && {
           consulta_posterior: traza.consultaPosterior,
         }),
+        ...(traza.tanteos && { tanteos: traza.tanteos }),
         // Sin usuario ni clave del RNDC
         xml_original: traza.xmlOriginal
           ? sinCredenciales(traza.xmlOriginal)

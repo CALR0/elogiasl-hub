@@ -61,7 +61,25 @@ export interface TrazaProceso {
   xmlEnviado: string | null;
   respuestaRndc: string | null;
   consultaPosterior: string | null;
+  tanteos?: {
+    flete: number;
+    retencionFuente: number;
+    retencionFopat: number;
+    mensaje: string;
+    ok: boolean;
+  }[];
 }
+
+/**
+ * El SICETAC devuelto a veces también cae con MAN045 (su cálculo oficial no
+ * coincide con el que el Ministerio aplica al validar). Cuando eso pasa se
+ * sube el flete en pasos de $50.000 recalculando las retenciones con la misma
+ * proporción del flete original, hasta que el Ministerio lo acepte o se
+ * agoten los intentos: evita tener que subirlo a mano en el XML.
+ */
+const INCREMENTO_TANTEO = 50_000;
+const MAX_INTENTOS_TANTEO = 10;
+const esMAN045 = (m: string) => /\bMAN045\b/i.test(m);
 
 // El SICETAC es fijo todo el mes para (configuración, ruta, carga, horas): se
 // guarda por instancia para no volver a recorrer el portal en el mismo mes.
@@ -403,34 +421,109 @@ export async function procesar(
     respuestaRndc: null,
     consultaPosterior: null,
   };
-  if (!c.xmlCorregido) return { resultado: c.resultado, traza };
+  if (!c.xmlCorregido || !c.xmlOriginal) return { resultado: c.resultado, traza };
 
-  traza.xmlEnviado = c.xmlCorregido;
-  let envio: NonNullable<ResultadoCalculo["envio"]>;
+  const { acceso, nit } = accesoRndc(c.xmlOriginal);
+  const yaRadicado = acceso
+    ? () => consultarRadicado(acceso, nit, manifiesto)
+    : undefined;
+  const datos = leerXmlManifiesto(c.xmlOriginal);
+
+  // Primer intento: con el SICETAC que vino del portal
+  let xmlActual = c.xmlCorregido;
+  let fleteActual = c.resultado.nuevo!.flete;
+  let valoresActuales = {
+    flete: fleteActual,
+    retencionFuente: c.resultado.nuevo!.retencionFuente,
+    retencionFopat: c.resultado.nuevo!.retencionFopat,
+  };
+
+  traza.xmlEnviado = xmlActual;
+  let envio = await intentarEnvio(xmlActual, manifiesto, yaRadicado);
+  traza.respuestaRndc = envio.respuesta ?? null;
+
+  const trazaTanteos: NonNullable<TrazaProceso["tanteos"]> = [];
+  trazaTanteos.push({ ...valoresActuales, mensaje: envio.mensaje, ok: envio.ok });
+
+  // Si el propio SICETAC quedó bajo (el Ministerio responde MAN045 otra vez),
+  // se sube el flete en pasos de $50.000 hasta que acepte o se agoten los
+  // intentos. Las retenciones se recalculan en cada vuelta.
+  let tanteo = 0;
+  while (
+    !envio.ok &&
+    esMAN045(envio.mensaje) &&
+    tanteo < MAX_INTENTOS_TANTEO
+  ) {
+    tanteo++;
+    fleteActual += INCREMENTO_TANTEO;
+    valoresActuales = valoresAjustados(datos, fleteActual);
+    xmlActual = ajustarXml(c.xmlOriginal, valoresActuales);
+    traza.xmlEnviado = xmlActual;
+    envio = await intentarEnvio(xmlActual, manifiesto, yaRadicado);
+    traza.respuestaRndc = envio.respuesta ?? null;
+    trazaTanteos.push({
+      ...valoresActuales,
+      mensaje: envio.mensaje,
+      ok: envio.ok,
+    });
+  }
+
+  if (envio.ok)
+    traza.consultaPosterior = await reconsultarMinisterio(manifiesto);
+  // La traza guarda todos los intentos solo cuando hubo más de uno (para no
+  // ensuciar el log en los casos normales donde el SICETAC bastó).
+  if (tanteo > 0) traza.tanteos = trazaTanteos;
+  return {
+    resultado: {
+      ...c.resultado,
+      // Para el usuario: solo el flete y las retenciones con las que QUEDÓ
+      // (no se dice que hubo tanteos).
+      nuevo: { ...valoresActuales },
+      envio: {
+        ok: envio.ok,
+        radicado: envio.radicado ?? null,
+        mensaje: envio.ok
+          ? `Manifiesto ${manifiesto} expedido con éxito bajo el número ${envio.radicado}.`
+          : envio.mensaje,
+      },
+    },
+    traza,
+  };
+}
+
+/** Un envío al RNDC devolviendo los datos útiles ya homogenizados. */
+async function intentarEnvio(
+  xmlManifiesto: string,
+  manifiesto: string,
+  yaRadicado?: () => Promise<string | null>,
+): Promise<{
+  ok: boolean;
+  radicado?: string | null;
+  mensaje: string;
+  respuesta: string | null;
+}> {
   try {
-    // Si un servidor no atiende, antes de reintentar se verifica que no haya quedado radicado
-    const { acceso, nit } = accesoRndc(c.xmlOriginal);
-    const r = await expedirManifiestoRndc(
-      c.xmlCorregido,
-      acceso ? () => consultarRadicado(acceso, nit, manifiesto) : undefined,
-    );
-    traza.respuestaRndc = r.respuesta || null;
-    envio = r.ok
-      ? {
-          ok: true,
-          radicado: r.radicado,
-          mensaje: `Manifiesto ${manifiesto} expedido con éxito bajo el número ${r.radicado}.`,
-        }
-      : { ok: false, radicado: null, mensaje: r.mensaje };
+    const r = await expedirManifiestoRndc(xmlManifiesto, yaRadicado);
+    if (r.ok)
+      return {
+        ok: true,
+        radicado: r.radicado,
+        mensaje: `Manifiesto ${manifiesto} expedido con éxito bajo el número ${r.radicado}.`,
+        respuesta: r.respuesta || null,
+      };
+    return {
+      ok: false,
+      radicado: null,
+      mensaje: r.mensaje,
+      respuesta: r.respuesta || null,
+    };
   } catch (e) {
-    envio = {
+    return {
       ok: false,
       radicado: null,
       mensaje:
         e instanceof Error ? e.message : "No se pudo conectar con el RNDC.",
+      respuesta: null,
     };
   }
-  if (envio.ok)
-    traza.consultaPosterior = await reconsultarMinisterio(manifiesto);
-  return { resultado: { ...c.resultado, envio }, traza };
 }

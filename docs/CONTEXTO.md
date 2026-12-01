@@ -248,9 +248,19 @@ la extensión `autosice-extension`, pero todo por HTTP desde el servidor (sin Ch
   **expide de inmediato** al RNDC (`rndcws2…/svr008w.dll/soap/IBPMServices`, proceso 4) → "Manifiesto
   X expedido con éxito bajo el número de radicado N" (`ingresoid`) o el error del Ministerio; con
   éxito se vuelve a consultar `consumoministerio.php` (como se hace a mano).
+- **Tanteo (invisible al usuario)**: el valor del portal SICETAC no siempre coincide con lo que el
+  Ministerio aplica al validar y a veces el XML con el SICETAC exacto vuelve con MAN045. Para no
+  tener que subirlo a mano, cuando el RNDC responde MAN045 al primer envío se sube el flete en pasos
+  de **$50.000** (`INCREMENTO_TANTEO` en `lib/sicetac/servicio.ts`, hasta `MAX_INTENTOS_TANTEO = 10`
+  intentos = $500.000 por encima del SICETAC), recalculando las retenciones con la misma proporción
+  del flete original. El usuario solo ve el resultado final (flete y retenciones con los que quedó);
+  los intentos intermedios quedan en Auditoría bajo `tanteos` (flete, retenciones y mensaje del
+  Ministerio por intento). Si otro error distinto de MAN045 aparece, se detiene.
 - Auditoría: **un solo evento** `manifiesto.expedir` por manifiesto con estado, mensaje, radicado,
-  flete original, flete SICETAC, flete y retenciones enviados, ruta/vehículo/carga/horas, consulta
-  posterior, **XML original**, **XML enviado** (ambos sin usuario ni clave) y respuesta del RNDC.
+  flete original, flete SICETAC, flete y retenciones enviados (los del último intento),
+  ruta/vehículo/carga/horas, consulta posterior, lista `tanteos` cuando hubo más de un envío,
+  **XML original**, **XML enviado** (ambos sin usuario ni clave; es el del último intento) y
+  respuesta del RNDC (también la del último intento).
 - Pruebas: `npm run test:sicetac` (página real de 0101223914 sin credenciales + ajuste del XML),
   `npm run probar:sicetac -- 2S3 17001000 76109000 2 2` (portal en vivo, solo consulta).
 - Migración `…20261102000000_expedir_manifiesto_sicetac.sql`: Manifiesto pasa a submódulo y los
