@@ -76,17 +76,22 @@ export async function POST(req: Request) {
     entidadId: documento,
   };
 
-  if (await excedeLimite(ip)) {
+  const motivoLimite = await excedeLimite(documento, ip);
+  if (motivoLimite) {
     await registrarAuditoria({
       ...base,
       resultado: "denegado",
-      detalle: { estado: "limite" },
+      detalle: { estado: "limite", motivo: motivoLimite },
     });
     return json(
       {
         estado: "limite",
         mensaje:
-          "Hiciste muchos intentos seguidos. Espera unos minutos y vuelve a intentarlo.",
+          motivoLimite === "documento"
+            ? "Ya hiciste varios intentos con este documento. Espera un momento y vuelve a intentarlo."
+            : motivoLimite === "ip"
+              ? "Hubo muchos intentos desde tu red. Espera unos minutos y vuelve a intentarlo."
+              : "El sistema está recibiendo muchas solicitudes. Espera unos minutos y vuelve a intentarlo.",
       },
       429,
     );
@@ -98,16 +103,20 @@ export async function POST(req: Request) {
       vista,
       detalle,
     } = await registrarConductor(documento, celular || undefined);
+    // Mapea estado del flujo a resultado de Auditoría (ok / denegado / error)
+    const resultadoAudit: "ok" | "denegado" | "error" =
+      r.estado === "creado" ||
+      r.estado === "existente" ||
+      r.estado === "pide_celular"
+        ? "ok"
+        : r.estado === "no_verificado" ||
+            r.estado === "ocupado" ||
+            r.estado === "pausa"
+          ? "denegado"
+          : "error";
     await registrarAuditoria({
       ...base,
-      resultado:
-        r.estado === "creado" ||
-        r.estado === "existente" ||
-        r.estado === "pide_celular"
-          ? "ok"
-          : r.estado === "no_verificado"
-            ? "denegado"
-            : "error",
+      resultado: resultadoAudit,
       // Sin la clave
       detalle: {
         estado: r.estado,
@@ -123,7 +132,11 @@ export async function POST(req: Request) {
         ...(celular && { celular_digitado: true }),
       },
     });
-    return json(r);
+    // Códigos HTTP coherentes: 429 cuando se pide esperar, 503 cuando la
+    // cuenta de servicio está en pausa, 200 cuando el flujo entregó respuesta.
+    const http =
+      r.estado === "ocupado" ? 429 : r.estado === "pausa" ? 503 : 200;
+    return json(r, http);
   } catch (e) {
     const mensaje =
       e instanceof SilogtranError

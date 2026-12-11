@@ -74,7 +74,22 @@ export type ResultadoRegistro =
   /** No tiene celular de 10 dígitos en Silogtran: el conductor lo escribe. */
   | { estado: "pide_celular"; nombre: string }
   | {
-      estado: "no_verificado" | "no_disponible" | "limite" | "error";
+      /**
+       * - `ocupado`: otra solicitud con el MISMO documento se está procesando.
+       * - `pausa`: la cuenta de servicio Silogtran está pausada por errores.
+       * - `limite`: se superó el límite de intentos por documento, IP u hora.
+       * - `no_verificado`: el documento no aparece como Conductor en Silogtran.
+       * - `no_disponible`: faltan datos para crear el usuario (ej. todos los
+       *   logins ocupados, ciudad desconocida, grupo CONDUCTOR inexistente).
+       * - `error`: cualquier otro fallo.
+       */
+      estado:
+        | "ocupado"
+        | "pausa"
+        | "limite"
+        | "no_verificado"
+        | "no_disponible"
+        | "error";
       mensaje: string;
     };
 

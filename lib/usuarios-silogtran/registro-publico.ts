@@ -12,8 +12,10 @@ import type { ResultadoRegistro, VistaConductor } from "./tipos.ts";
  * Silogtran, o se le recuerda el que ya tiene.
  *
  * Es público: solo devuelve el primer nombre (nunca el nombre completo ni el
- * documento), limita intentos por IP y por hora, y cada intento queda en
- * Auditoría (conductor.registro). Se apaga con REGISTRO_CONDUCTOR_PUBLICO=false.
+ * documento), limita intentos por documento, por IP y por hora, y cada intento
+ * queda en Auditoría (conductor.registro). Dos solicitudes con el MISMO
+ * documento no se procesan a la vez (candado en Postgres). Se apaga con
+ * REGISTRO_CONDUCTOR_PUBLICO=false.
  */
 
 export const ACTOR_REGISTRO = {
@@ -26,33 +28,60 @@ export const ACCION_REGISTRO = "conductor.registro";
 export const registroPublicoActivo = () =>
   process.env.REGISTRO_CONDUCTOR_PUBLICO !== "false";
 
-/** Intentos permitidos: por IP cada 15 min y en total por hora (protege la cuenta de servicio). */
-const MAX_POR_IP = 5;
-const MAX_POR_HORA = 60;
+/**
+ * Límites de intentos (protegen la cuenta de servicio y previenen abuso):
+ *  - Por DOCUMENTO: 3 intentos por hora. Un conductor legítimo necesita a lo
+ *    sumo 2–3 intentos (uno falla por digitar celular, lo corrige, listo).
+ *  - Por IP: 15 cada 15 min. Alto porque muchas redes salen con NAT/CGNAT y
+ *    conductores de la misma empresa comparten IP.
+ *  - Total por hora: 300. Soporta onboardings masivos sin frenar legítimos.
+ */
+const MAX_POR_DOCUMENTO = 3;
+const VENTANA_DOCUMENTO_MIN = 60;
+const MAX_POR_IP = 15;
+const VENTANA_IP_MIN = 15;
+const MAX_POR_HORA = 300;
+/** Duración del candado por documento (debe cubrir preparar + crear en Silogtran). */
+const CANDADO_DOCUMENTO_SEG = 45;
 
 const MENSAJE_NO_ENCONTRADO =
   "No encontramos un conductor registrado con ese documento. Revisa el número o comunícate con tu coordinador en Elogia.";
 const MENSAJE_NO_DISPONIBLE =
   "No podemos crear tu usuario automáticamente. Comunícate con tu coordinador en Elogia para completar tu registro.";
+const MENSAJE_OCUPADO =
+  "Ya estamos procesando una solicitud con este documento. Espera unos segundos y vuelve a intentarlo.";
+const MENSAJE_PAUSA =
+  "En este momento no podemos procesar registros. Intenta de nuevo más tarde o comunícate con tu coordinador en Elogia.";
 
 const primerNombre = (nombre: string) => {
   const p = nombre.split(" ")[0] ?? "";
   return p.charAt(0) + p.slice(1).toLowerCase();
 };
 
-/** ¿Se superó el límite de intentos? Se cuenta sobre Auditoría (ya guarda la IP). */
-export async function excedeLimite(ip: string | null): Promise<boolean> {
-  if (MODO_DEMO) return false;
+/**
+ * ¿Se superó algún límite? Devuelve el motivo específico para distinguir "mismo
+ * documento abusando" (su mensaje) vs "muchos intentos por IP" (otro mensaje).
+ */
+export async function excedeLimite(
+  documento: string,
+  ip: string | null,
+): Promise<"documento" | "ip" | "hora" | null> {
+  if (MODO_DEMO) return null;
   const admin = createAdminClient();
   const desde = (min: number) =>
     new Date(Date.now() - min * 60_000).toISOString();
-  const contar = async (filtro: { ip?: string; minutos: number }) => {
+  const contar = async (filtros: {
+    minutos: number;
+    ip?: string;
+    entidadId?: string;
+  }) => {
     let q = admin
       .from("audit_logs")
       .select("id", { count: "exact", head: true })
       .eq("accion", ACCION_REGISTRO)
-      .gte("created_at", desde(filtro.minutos));
-    if (filtro.ip) q = q.eq("ip", filtro.ip);
+      .gte("created_at", desde(filtros.minutos));
+    if (filtros.ip) q = q.eq("ip", filtros.ip);
+    if (filtros.entidadId) q = q.eq("entidad_id", filtros.entidadId);
     const { count, error } = await q;
     if (error) {
       console.error("[registro-conductor] límite:", error.message);
@@ -60,9 +89,72 @@ export async function excedeLimite(ip: string | null): Promise<boolean> {
     }
     return count ?? 0;
   };
-  if (ip && (await contar({ ip, minutos: 15 })) >= MAX_POR_IP) return true;
-  return (await contar({ minutos: 60 })) >= MAX_POR_HORA;
+  if (
+    (await contar({
+      entidadId: documento,
+      minutos: VENTANA_DOCUMENTO_MIN,
+    })) >= MAX_POR_DOCUMENTO
+  )
+    return "documento";
+  if (
+    ip &&
+    (await contar({ ip, minutos: VENTANA_IP_MIN })) >= MAX_POR_IP
+  )
+    return "ip";
+  if ((await contar({ minutos: 60 })) >= MAX_POR_HORA) return "hora";
+  return null;
 }
+
+/** ¿La cuenta de servicio Silogtran está en pausa (por errores recientes)? */
+export async function pausaActiva(): Promise<boolean> {
+  if (MODO_DEMO) return false;
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("silogtran_sesion")
+    .select("pausa_hasta")
+    .eq("id", 1)
+    .maybeSingle();
+  if (!data?.pausa_hasta) return false;
+  return new Date(data.pausa_hasta).getTime() > Date.now();
+}
+
+/**
+ * Ejecuta `fn` solo si no hay otra solicitud con el mismo documento en curso.
+ * El candado se libera siempre (éxito o error) y tiene timeout en la BD para
+ * que no quede huérfano si el proceso cae.
+ */
+async function conCandadoDocumento<T>(
+  documento: string,
+  fn: () => Promise<T>,
+): Promise<T | { ocupado: true }> {
+  if (MODO_DEMO) return fn();
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("silog_doc_tomar", {
+    p_documento: documento,
+    p_timeout_sec: CANDADO_DOCUMENTO_SEG,
+  });
+  if (error) {
+    // Falla al tomar el candado: no bloquea la operación, se registra y sigue
+    console.error("[registro-conductor] candado documento:", error.message);
+    return fn();
+  }
+  if (data !== true) return { ocupado: true };
+  try {
+    return await fn();
+  } finally {
+    const { error: errRel } = await admin.rpc("silog_doc_liberar", {
+      p_documento: documento,
+    });
+    if (errRel)
+      console.error(
+        "[registro-conductor] liberar documento:",
+        errRel.message,
+      );
+  }
+}
+
+const esOcupado = <T>(r: T | { ocupado: true }): r is { ocupado: true } =>
+  !!r && typeof r === "object" && "ocupado" in r && r.ocupado === true;
 
 /**
  * Registra al conductor. Devuelve lo que ve él y, para Auditoría, la vista
@@ -77,73 +169,133 @@ export async function registrarConductor(
   vista: VistaConductor | null;
   detalle?: string;
 }> {
-  let vista: VistaConductor;
-  try {
-    vista = await consultarConductor(ACTOR_REGISTRO, documento);
-  } catch (e) {
-    // No existe o hay varios terceros con ese documento: mismo mensaje
+  // Candado por documento: dos solicitudes con el mismo documento no corren a la vez
+  const salida = await conCandadoDocumento(documento, async () => {
+    if (await pausaActiva())
+      return {
+        resultado: {
+          estado: "pausa" as const,
+          mensaje: MENSAJE_PAUSA,
+        },
+        vista: null,
+        detalle: "silogtran_sesion.pausa_hasta vigente",
+      };
+
+    let vista: VistaConductor;
+    try {
+      vista = await consultarConductor(ACTOR_REGISTRO, documento);
+    } catch (e) {
+      // No existe o hay varios terceros con ese documento: mismo mensaje
+      if (
+        e instanceof SilogtranError &&
+        /no existe un tercero|varios terceros/i.test(e.message)
+      )
+        return {
+          resultado: {
+            estado: "no_verificado" as const,
+            mensaje: MENSAJE_NO_ENCONTRADO,
+          },
+          vista: null,
+          detalle: e.message,
+        };
+      // Pausa dinámica (la detecta sesión-servicio y la lanza durante la operación)
+      if (
+        e instanceof SilogtranError &&
+        /en pausa|está ocupado iniciando sesión/i.test(e.message)
+      )
+        return {
+          resultado: {
+            estado: "pausa" as const,
+            mensaje: MENSAJE_PAUSA,
+          },
+          vista: null,
+          detalle: e.message,
+        };
+      throw e;
+    }
+
+    const nombre = primerNombre(vista.nombre);
+    if (!vista.esConductor)
+      return {
+        resultado: {
+          estado: "no_verificado" as const,
+          mensaje: MENSAJE_NO_ENCONTRADO,
+        },
+        vista,
+        detalle: "El tercero no es Conductor.",
+      };
+    if (vista.usuarioExistente?.codigo)
+      return {
+        resultado: {
+          estado: "existente" as const,
+          nombre,
+          login: vista.usuarioExistente.login,
+        },
+        vista,
+      };
+    // Lo único que falta es el celular: se le pide al conductor
+    const soloFaltaCelular =
+      vista.pideCelular && vista.impedimentos.length === 1;
+    if (soloFaltaCelular && !celular)
+      return {
+        resultado: { estado: "pide_celular" as const, nombre },
+        vista,
+      };
     if (
-      e instanceof SilogtranError &&
-      /no existe un tercero|varios terceros/i.test(e.message)
+      vista.usuarioExistente ||
+      (vista.impedimentos.length && !soloFaltaCelular) ||
+      !vista.login
     )
       return {
-        resultado: { estado: "no_verificado", mensaje: MENSAJE_NO_ENCONTRADO },
-        vista: null,
-        detalle: e.message,
+        resultado: {
+          estado: "no_disponible" as const,
+          mensaje: MENSAJE_NO_DISPONIBLE,
+        },
+        vista,
+        detalle: vista.impedimentos.join(" "),
       };
-    throw e;
-  }
 
-  const nombre = primerNombre(vista.nombre);
-  if (!vista.esConductor)
-    return {
-      resultado: { estado: "no_verificado", mensaje: MENSAJE_NO_ENCONTRADO },
-      vista,
-      detalle: "El tercero no es Conductor.",
-    };
-  if (vista.usuarioExistente?.codigo)
+    const { resultado: r } = await crearUsuario(
+      ACTOR_REGISTRO,
+      documento,
+      vista.login,
+      soloFaltaCelular ? celular : undefined,
+    );
+    if (r.estado === "creado")
+      return {
+        resultado: {
+          estado: "creado" as const,
+          nombre,
+          login: r.login,
+          clave: r.clave,
+        },
+        vista,
+      };
+    if (r.estado === "existente")
+      return {
+        resultado: {
+          estado: "existente" as const,
+          nombre,
+          login: r.login,
+        },
+        vista,
+      };
     return {
       resultado: {
-        estado: "existente",
-        nombre,
-        login: vista.usuarioExistente.login,
+        estado: "no_disponible" as const,
+        mensaje: MENSAJE_NO_DISPONIBLE,
       },
       vista,
+      detalle: r.mensaje,
     };
-  // Lo único que falta es el celular: se le pide al conductor
-  const soloFaltaCelular = vista.pideCelular && vista.impedimentos.length === 1;
-  if (soloFaltaCelular && !celular)
-    return { resultado: { estado: "pide_celular", nombre }, vista };
-  if (
-    vista.usuarioExistente ||
-    (vista.impedimentos.length && !soloFaltaCelular) ||
-    !vista.login
-  )
+  });
+
+  if (esOcupado(salida))
     return {
-      resultado: { estado: "no_disponible", mensaje: MENSAJE_NO_DISPONIBLE },
-      vista,
-      detalle: vista.impedimentos.join(" "),
+      resultado: { estado: "ocupado", mensaje: MENSAJE_OCUPADO },
+      vista: null,
+      detalle: "candado documento activo",
     };
 
-  const { resultado: r } = await crearUsuario(
-    ACTOR_REGISTRO,
-    documento,
-    vista.login,
-    soloFaltaCelular ? celular : undefined,
-  );
-  if (r.estado === "creado")
-    return {
-      resultado: { estado: "creado", nombre, login: r.login, clave: r.clave },
-      vista,
-    };
-  if (r.estado === "existente")
-    return {
-      resultado: { estado: "existente", nombre, login: r.login },
-      vista,
-    };
-  return {
-    resultado: { estado: "no_disponible", mensaje: MENSAJE_NO_DISPONIBLE },
-    vista,
-    detalle: r.mensaje,
-  };
+  return salida;
 }

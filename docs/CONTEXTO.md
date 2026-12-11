@@ -195,13 +195,22 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   documento: si ya tiene usuario se le recuerda el login (nunca la clave) y dónde hacer el checklist;
   si no, se crea con el primer login libre y se le muestran usuario y contraseña; si Silogtran no tiene
   su celular, se lo pide. Solo devuelve el primer nombre (nunca nombre completo ni documento), mismo
-  mensaje si el documento no existe o no es conductor, máximo 5 intentos por IP cada 15 min y 60 por
-  hora en total (contados en `audit_logs`, acción `conductor.registro`, sin migración), solo desde la
-  propia página (Origin + `x-portal`). Se apaga con `REGISTRO_CONDUCTOR_PUBLICO=false`. El enlace se
-  copia desde la pantalla interna. Riesgo asumido (decisión del usuario, 2026-11-28): con solo el
-  documento, quien lo conozca puede crear el usuario de ese conductor y ver su login; la clave inicial
-  es la misma para todos. Código: `lib/usuarios-silogtran/registro-publico.ts`,
-  `app/registro-conductor/`, piezas compartidas en `components/usuarios-silogtran/piezas.tsx`.
+  mensaje si el documento no existe o no es conductor, solo desde la propia página (Origin + `x-portal`).
+  Se apaga con `REGISTRO_CONDUCTOR_PUBLICO=false`. El enlace se copia desde la pantalla interna.
+  **Concurrencia (migración `20261211000000_registro_conductor_candados.sql`)**: dos solicitudes con el
+  mismo documento no se procesan a la vez. El candado vive en `public.silog_candado_documento` con
+  timeout de 45 s (se libera siempre al terminar, y `silog_doc_limpiar()` barre huérfanos > 1 h).
+  Cuando el candado está vigente la segunda solicitud recibe HTTP 429 `estado=ocupado`. Si la cuenta
+  de servicio está en pausa (`silogtran_sesion.pausa_hasta`), se responde HTTP 503 `estado=pausa` con
+  un mensaje claro en vez del 502 genérico.
+  **Límites (en `audit_logs`, acción `conductor.registro`)**: 3 por documento cada 60 min, 15 por IP
+  cada 15 min, 300 por hora en total. Los índices `audit_logs_accion_created_idx` y
+  `audit_logs_accion_ip_created_idx` (migración `20261211000000`) hacen que el `COUNT` escale aun con
+  la tabla grande. El mensaje al conductor distingue el motivo (documento / IP / hora).
+  Riesgo asumido (decisión del usuario, 2026-11-28): con solo el documento, quien lo conozca puede
+  crear el usuario de ese conductor y ver su login; la clave inicial es la misma para todos. Código:
+  `lib/usuarios-silogtran/registro-publico.ts`, `app/registro-conductor/`, piezas compartidas en
+  `components/usuarios-silogtran/piezas.tsx`.
 - No se crea si: ya tiene usuario, no es Conductor, el celular no tiene 10 dígitos, todos los
   logins candidatos existen o falta un valor fijo en Silogtran.
 - **Latin1:** Silogtran sirve ISO-8859-1 sin declararlo en la cabecera (la Ñ es el byte `0xD1`).
