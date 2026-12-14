@@ -70,13 +70,27 @@ export type ResultadoCambioClave =
 
 /**
  * Resultado del registro público (lo ve el conductor). Nunca trae el nombre
- * completo ni el documento: solo el primer nombre, para saludarlo.
+ * completo ni el documento: solo el primer nombre y primer apellido, para que
+ * confirme que es él antes de crear el usuario.
  */
 export type ResultadoRegistro =
   | { estado: "creado"; nombre: string; login: string; clave: string }
   | { estado: "existente"; nombre: string; login: string }
-  /** No tiene celular de 10 dígitos en Silogtran: el conductor lo escribe. */
-  | { estado: "pide_celular"; nombre: string }
+  | {
+      /**
+       * Vista previa de lo que Silogtran tiene del conductor. El conductor
+       * confirma que es él antes de crear el usuario. Nunca incluye el
+       * documento ni el celular completo.
+       */
+      estado: "confirmar";
+      nombre: string;
+      apellido: string;
+      ciudad: string | null;
+      /** True si Silogtran no tiene celular de 10 dígitos: el conductor lo escribe. */
+      pideCelular: boolean;
+      /** Aviso inline, p. ej. cuando el celular que digitó no es válido. */
+      aviso?: string;
+    }
   | {
       /**
        * - `ocupado`: otra solicitud con el MISMO documento se está procesando.

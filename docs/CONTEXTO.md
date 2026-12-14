@@ -191,10 +191,13 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   público cuando se crea y cuando el usuario ya existía; y se adjunta también a "Copiar mensaje
   para el conductor" con URL absoluta.
 - **Registro público del conductor** (`/registro-conductor`, sin sesión; API
-  `POST /api/publico/registro-conductor`, ambos en `PUBLIC_PATHS` del proxy). El conductor escribe su
-  documento: si ya tiene usuario se le recuerda el login (nunca la clave) y dónde hacer el checklist;
-  si no, se crea con el primer login libre y se le muestran usuario y contraseña; si Silogtran no tiene
-  su celular, se lo pide. Solo devuelve el primer nombre (nunca nombre completo ni documento), mismo
+  `POST /api/publico/registro-conductor`, ambos en `PUBLIC_PATHS` del proxy). Flujo en dos pasos: el
+  conductor escribe su documento (POST sin `confirmar`) y el servidor devuelve `estado: "confirmar"`
+  con **primer nombre + primer apellido + ciudad** (lo que Silogtran tiene) para que valide "sí, soy
+  yo" antes de crear. Si Silogtran no tiene su celular, el mismo preview lleva `pideCelular: true` y
+  en la pantalla aparece el input para digitarlo. El segundo POST lleva `confirmar: true` (y celular
+  si se pidió) y es el que realmente crea el usuario. Si ya tiene usuario se le recuerda el login
+  (nunca la clave) y dónde hacer el checklist, sin pasar por el preview. Solo devuelve el primer nombre (nunca nombre completo ni documento), mismo
   mensaje si el documento no existe o no es conductor, solo desde la propia página (Origin + `x-portal`).
   Se apaga con `REGISTRO_CONDUCTOR_PUBLICO=false`. El enlace se copia desde la pantalla interna.
   **Concurrencia (migración `20261211000000_registro_conductor_candados.sql`)**: dos solicitudes con el

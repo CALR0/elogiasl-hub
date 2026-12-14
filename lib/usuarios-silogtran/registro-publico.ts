@@ -36,7 +36,10 @@ export const registroPublicoActivo = () =>
  *    conductores de la misma empresa comparten IP.
  *  - Total por hora: 300. Soporta onboardings masivos sin frenar legítimos.
  */
-const MAX_POR_DOCUMENTO = 3;
+// El flujo normal son 2 POSTs por intento (preview + crear), así que subimos
+// el límite para dar margen a reintentos legítimos (digitar celular dos veces,
+// corregir, etc.) sin debilitar la protección contra abuso real.
+const MAX_POR_DOCUMENTO = 10;
 const VENTANA_DOCUMENTO_MIN = 60;
 const MAX_POR_IP = 15;
 const VENTANA_IP_MIN = 15;
@@ -53,9 +56,24 @@ const MENSAJE_OCUPADO =
 const MENSAJE_PAUSA =
   "En este momento no podemos procesar registros. Intenta de nuevo más tarde o comunícate con tu coordinador en Elogia.";
 
-const primerNombre = (nombre: string) => {
-  const p = nombre.split(" ")[0] ?? "";
-  return p.charAt(0) + p.slice(1).toLowerCase();
+const capitalizar = (palabra: string) =>
+  palabra.charAt(0) + palabra.slice(1).toLowerCase();
+
+const primerNombre = (nombre: string) =>
+  capitalizar((nombre.split(/\s+/)[0] ?? "").trim());
+
+/**
+ * Primer apellido tomado del nombre completo de Silogtran. El formato típico
+ * en Silogtran es "NOMBRE1 NOMBRE2 APELLIDO1 APELLIDO2" (4 tokens) o
+ * "NOMBRE1 APELLIDO1 APELLIDO2" (3 tokens). Con 2 tokens asume "NOMBRE APELLIDO"
+ * y devuelve el segundo. Con 1 o 0 tokens devuelve vacío.
+ */
+const primerApellido = (nombre: string) => {
+  const partes = nombre.split(/\s+/).filter(Boolean);
+  if (partes.length >= 4) return capitalizar(partes[2]);
+  if (partes.length === 3) return capitalizar(partes[1]);
+  if (partes.length === 2) return capitalizar(partes[1]);
+  return "";
 };
 
 /**
@@ -157,18 +175,33 @@ const esOcupado = <T>(r: T | { ocupado: true }): r is { ocupado: true } =>
   !!r && typeof r === "object" && "ocupado" in r && r.ocupado === true;
 
 /**
- * Registra al conductor. Devuelve lo que ve él y, para Auditoría, la vista
- * completa de lo consultado.
+ * Registra al conductor. El flujo normal son dos POSTs:
+ *   1. POST sin `confirmar` → consulta Silogtran y devuelve `confirmar` con
+ *      primer nombre, primer apellido y ciudad para que el conductor valide
+ *      que es él. Si Silogtran no tiene su celular, `pideCelular=true` y el
+ *      frontend añade el input al mismo tiempo que la confirmación.
+ *   2. POST con `confirmar: true` (y celular si se pidió) → crea el usuario.
+ *
+ * Los estados terminales (`existente`, `no_verificado`, `no_disponible`,
+ * `pausa`, `ocupado`, `error`) salen desde cualquiera de las dos llamadas sin
+ * esperar la confirmación: no hay nada que confirmar cuando ya no se va a
+ * crear nada. Devuelve también la vista completa de lo consultado para
+ * Auditoría.
  */
 export async function registrarConductor(
   documento: string,
-  /** Lo escribe el conductor solo si Silogtran no tiene su celular. */
-  celular?: string,
+  opciones: {
+    /** Lo escribe el conductor solo si Silogtran no tiene su celular. */
+    celular?: string;
+    /** Falso (o ausente) = solo preview. True = crear el usuario. */
+    confirmar?: boolean;
+  } = {},
 ): Promise<{
   resultado: ResultadoRegistro;
   vista: VistaConductor | null;
   detalle?: string;
 }> {
+  const { celular, confirmar = false } = opciones;
   // Candado por documento: dos solicitudes con el mismo documento no corren a la vez
   const salida = await conCandadoDocumento(documento, async () => {
     if (await pausaActiva())
@@ -215,6 +248,7 @@ export async function registrarConductor(
     }
 
     const nombre = primerNombre(vista.nombre);
+    const apellido = primerApellido(vista.nombre);
     if (!vista.esConductor)
       return {
         resultado: {
@@ -233,14 +267,10 @@ export async function registrarConductor(
         },
         vista,
       };
-    // Lo único que falta es el celular: se le pide al conductor
+    // Único impedimento permitido: que falte el celular (el conductor lo
+    // puede escribir). Cualquier otro bloquea la creación automática.
     const soloFaltaCelular =
       vista.pideCelular && vista.impedimentos.length === 1;
-    if (soloFaltaCelular && !celular)
-      return {
-        resultado: { estado: "pide_celular" as const, nombre },
-        vista,
-      };
     if (
       vista.usuarioExistente ||
       (vista.impedimentos.length && !soloFaltaCelular) ||
@@ -254,6 +284,25 @@ export async function registrarConductor(
         vista,
         detalle: vista.impedimentos.join(" "),
       };
+
+    // Preview: mostrar los datos para que el conductor confirme que es él
+    const preview = (aviso?: string) => ({
+      resultado: {
+        estado: "confirmar" as const,
+        nombre,
+        apellido,
+        ciudad: vista.ciudad?.texto ?? null,
+        pideCelular: soloFaltaCelular,
+        ...(aviso && { aviso }),
+      },
+      vista,
+    });
+
+    if (!confirmar) return preview();
+
+    // Confirmó: validamos celular si hace falta, si no, se lo volvemos a pedir
+    if (soloFaltaCelular && !celular)
+      return preview("Escribe tu número de celular para continuar.");
 
     // Los demás candidatos sirven como respaldo si entre esta consulta y la
     // grabación otro conductor con nombre similar toma el login elegido.

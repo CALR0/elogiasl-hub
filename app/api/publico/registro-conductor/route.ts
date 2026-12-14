@@ -45,6 +45,7 @@ export async function POST(req: Request) {
   const cuerpo = await cuerpoJson(req);
   const documento = normalizarDocumento(cuerpo?.documento);
   const celular = String(cuerpo?.celular ?? "").replace(/\D/g, "");
+  const confirmar = cuerpo?.confirmar === true;
   if (!/^\d{5,15}$/.test(documento))
     return json(
       {
@@ -102,12 +103,15 @@ export async function POST(req: Request) {
       resultado: r,
       vista,
       detalle,
-    } = await registrarConductor(documento, celular || undefined);
+    } = await registrarConductor(documento, {
+      celular: celular || undefined,
+      confirmar,
+    });
     // Mapea estado del flujo a resultado de Auditoría (ok / denegado / error)
     const resultadoAudit: "ok" | "denegado" | "error" =
       r.estado === "creado" ||
       r.estado === "existente" ||
-      r.estado === "pide_celular"
+      r.estado === "confirmar"
         ? "ok"
         : r.estado === "no_verificado" ||
             r.estado === "ocupado" ||
@@ -120,6 +124,7 @@ export async function POST(req: Request) {
       // Sin la clave
       detalle: {
         estado: r.estado,
+        paso: confirmar ? "crear" : "preview",
         ...(r.estado === "creado" || r.estado === "existente"
           ? { login: r.login }
           : {}),

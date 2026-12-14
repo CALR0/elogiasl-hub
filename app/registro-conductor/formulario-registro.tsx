@@ -8,6 +8,7 @@ import {
   KeyRound,
   ClipboardCheck,
   LoaderCircle,
+  MapPin,
   RotateCcw,
   UserCheck,
   UserPlus,
@@ -22,6 +23,7 @@ import type { ResultadoRegistro } from "@/lib/usuarios-silogtran/tipos";
 
 const PASOS = [
   { icono: IdCard, texto: "Escribe tu número de documento." },
+  { icono: UserCheck, texto: "Confirma que eres tú." },
   { icono: KeyRound, texto: "Recibe tu usuario y contraseña." },
   { icono: ClipboardCheck, texto: "Haz tu checklist en la app o en la web." },
 ];
@@ -31,19 +33,21 @@ export function FormularioRegistro() {
   const [resultado, setResultado] = useState<ResultadoRegistro | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Solo si Silogtran no tiene su celular
+  // Celular solo si Silogtran no lo tiene; se escribe en la pantalla de confirmación
   const [celular, setCelular] = useState("");
   const [errorCelular, setErrorCelular] = useState<string | null>(null);
-  const pideCelular = resultado?.estado === "pide_celular";
 
-  async function registrar(e: React.FormEvent) {
-    e.preventDefault();
+  const pideCelular =
+    resultado?.estado === "confirmar" && resultado.pideCelular;
+  const esPreview = resultado?.estado === "confirmar";
+
+  async function enviar(confirmar: boolean) {
     const doc = documento.replace(/\D/g, "");
     if (!/^\d{5,15}$/.test(doc)) {
       setError("Escribe tu número de documento, solo números.");
       return;
     }
-    if (pideCelular && !/^3\d{9}$/.test(celular)) {
+    if (confirmar && pideCelular && !/^3\d{9}$/.test(celular)) {
       setErrorCelular("Escribe tu celular de 10 dígitos (empieza por 3).");
       return;
     }
@@ -56,7 +60,8 @@ export function FormularioRegistro() {
         headers: { "content-type": "application/json", "x-portal": "1" },
         body: JSON.stringify({
           documento: doc,
-          ...(pideCelular && { celular }),
+          confirmar,
+          ...(confirmar && pideCelular && { celular }),
         }),
       });
       const data = (await res
@@ -83,6 +88,8 @@ export function FormularioRegistro() {
     setResultado(null);
     setDocumento("");
     setCelular("");
+    setError(null);
+    setErrorCelular(null);
   }
 
   if (resultado?.estado === "creado" || resultado?.estado === "existente")
@@ -139,7 +146,8 @@ export function FormularioRegistro() {
           Registro de conductores
         </h1>
         <p className="text-muted-foreground text-sm">
-          Crea tu usuario de Silogtran para hacer el checklist preoperacional.
+          Si eres conductor de Elogia, escribe tu documento y te creamos tu
+          usuario de Silogtran.
         </p>
       </div>
 
@@ -157,75 +165,168 @@ export function FormularioRegistro() {
         ))}
       </ol>
 
-      <form onSubmit={registrar} className="space-y-4">
-        <Field
-          id="documento"
-          label="Número de documento"
-          hint="Tu cédula, sin puntos ni espacios."
-          error={error ?? undefined}
+      {esPreview ? (
+        <PreviewConfirmacion
+          resultado={resultado}
+          celular={celular}
+          setCelular={(v) => {
+            setCelular(v);
+            setErrorCelular(null);
+          }}
+          errorCelular={errorCelular}
+          enviando={enviando}
+          onConfirmar={() => void enviar(true)}
+          onCancelar={reiniciar}
+        />
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void enviar(false);
+          }}
+          className="space-y-4"
         >
-          <Input
+          <Field
             id="documento"
-            inputMode="numeric"
-            autoComplete="off"
-            value={documento}
-            onChange={(e) => {
-              setDocumento(e.target.value);
-              // Otro documento: vuelve a empezar
-              if (pideCelular) {
-                setResultado(null);
-                setCelular("");
-              }
-            }}
-            placeholder="Ej.: 1070123456"
-            className="h-12 text-base"
-            disabled={enviando}
-          />
-        </Field>
-
-        {pideCelular && (
-          <div className="border-primary/25 bg-primary/5 space-y-3 rounded-xl border p-4">
-            <p className="text-sm">
-              <span className="font-semibold">Hola, {resultado.nombre}.</span>{" "}
-              No tenemos tu celular registrado. Escríbelo para crear tu usuario.
-            </p>
-            <Field
-              id="celular"
-              label="Número de celular"
-              hint="10 dígitos, sin espacios."
-              error={errorCelular ?? undefined}
-            >
-              <Input
-                id="celular"
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel-national"
-                autoFocus
-                value={celular}
-                onChange={(e) =>
-                  setCelular(e.target.value.replace(/\D/g, "").slice(0, 10))
-                }
-                placeholder="Ej.: 3001234567"
-                className="h-12 text-base"
-                disabled={enviando}
-              />
-            </Field>
-          </div>
-        )}
-
-        {resultado && "mensaje" in resultado && (
-          <p
-            role="alert"
-            className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"
+            label="Número de documento"
+            hint="Tu cédula, sin puntos ni espacios."
+            error={error ?? undefined}
           >
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-            {resultado.mensaje}
-          </p>
-        )}
+            <Input
+              id="documento"
+              inputMode="numeric"
+              autoComplete="off"
+              value={documento}
+              onChange={(e) => {
+                setDocumento(e.target.value);
+                setError(null);
+              }}
+              placeholder="Ej.: 1070123456"
+              className="h-12 text-base"
+              disabled={enviando}
+            />
+          </Field>
 
+          {resultado && "mensaje" in resultado && (
+            <p
+              role="alert"
+              className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"
+            >
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {resultado.mensaje}
+            </p>
+          )}
+
+          <Button
+            type="submit"
+            tamano="lg"
+            disabled={enviando}
+            className="w-full"
+          >
+            {enviando ? (
+              <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <UserCheck className="size-4" aria-hidden />
+            )}
+            {enviando ? "Consultando…" : "Consultar"}
+          </Button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+/** Pantalla intermedia: Silogtran encontró al conductor, le pedimos que confirme. */
+function PreviewConfirmacion({
+  resultado,
+  celular,
+  setCelular,
+  errorCelular,
+  enviando,
+  onConfirmar,
+  onCancelar,
+}: {
+  resultado: Extract<ResultadoRegistro, { estado: "confirmar" }>;
+  celular: string;
+  setCelular: (v: string) => void;
+  errorCelular: string | null;
+  enviando: boolean;
+  onConfirmar: () => void;
+  onCancelar: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="border-primary/25 bg-primary/5 space-y-3 rounded-xl border p-5">
+        <div className="flex items-start gap-3">
+          <UserCheck
+            className="text-primary mt-0.5 size-6 shrink-0"
+            aria-hidden
+          />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">¿Eres tú?</p>
+            <p className="text-base">
+              <span className="font-semibold">{resultado.nombre}</span>
+              {resultado.apellido && (
+                <>
+                  {" "}
+                  <span className="font-semibold">{resultado.apellido}</span>
+                </>
+              )}
+            </p>
+            {resultado.ciudad && (
+              <p className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+                <MapPin className="size-3.5" aria-hidden />
+                {resultado.ciudad}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {resultado.pideCelular && (
+        <div className="border-primary/25 bg-primary/5 space-y-3 rounded-xl border p-4">
+          <p className="text-sm">
+            No tenemos tu celular registrado. Escríbelo para crear tu usuario.
+          </p>
+          <Field
+            id="celular"
+            label="Número de celular"
+            hint="10 dígitos, sin espacios."
+            error={errorCelular ?? undefined}
+          >
+            <Input
+              id="celular"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              autoFocus
+              value={celular}
+              onChange={(e) =>
+                setCelular(e.target.value.replace(/\D/g, "").slice(0, 10))
+              }
+              placeholder="Ej.: 3001234567"
+              className="h-12 text-base"
+              disabled={enviando}
+            />
+          </Field>
+        </div>
+      )}
+
+      {resultado.aviso && (
+        <p
+          role="alert"
+          className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-2 rounded-lg border px-3 py-2 text-sm"
+        >
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {resultado.aviso}
+        </p>
+      )}
+
+      <div className="space-y-2">
         <Button
-          type="submit"
+          type="button"
           tamano="lg"
+          onClick={onConfirmar}
           disabled={enviando}
           className="w-full"
         >
@@ -234,15 +335,24 @@ export function FormularioRegistro() {
           ) : (
             <UserPlus className="size-4" aria-hidden />
           )}
-          {enviando ? "Creando tu usuario…" : "Crear mi usuario"}
+          {enviando ? "Creando tu usuario…" : "Sí, soy yo. Crear mi usuario"}
         </Button>
-        {enviando && (
-          <p className="text-muted-foreground text-center text-xs">
-            Esto puede tardar hasta un minuto. No cierres esta página.
-          </p>
-        )}
-      </form>
-    </section>
+        <Button
+          type="button"
+          variante="fantasma"
+          onClick={onCancelar}
+          disabled={enviando}
+          className="w-full"
+        >
+          No soy yo, volver
+        </Button>
+      </div>
+      {enviando && (
+        <p className="text-muted-foreground text-center text-xs">
+          Esto puede tardar hasta un minuto. No cierres esta página.
+        </p>
+      )}
+    </div>
   );
 }
 
