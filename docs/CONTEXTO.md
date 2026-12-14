@@ -216,6 +216,12 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   `components/usuarios-silogtran/piezas.tsx`.
 - No se crea si: ya tiene usuario, no es Conductor, el celular no tiene 10 dígitos, todos los
   logins candidatos existen o falta un valor fijo en Silogtran.
+- **Rate limit por cuenta HUB** (`lib/usuarios-silogtran/limite.ts`,
+  `excedeLimiteCoordinador`): defensa contra refresh descontrolado o uso simultáneo accidental de
+  varios coordinadores desde la misma cuenta HUB. Máximo 20 operaciones exitosas en 5 min por
+  `actor_id` para cada acción (`usuario_silogtran.crear`, `usuario_silogtran.cambiar_clave`). Si se
+  excede, devuelve 429 con mensaje claro (`MENSAJE_LIMITE_COORDINADOR`) y registra la denegación en
+  auditoría. En uso normal nadie llega a ese tope; solo frena ráfagas accidentales o automatizadas.
 - **Colisión de login entre terceros distintos** (`crearUsuario` en `servicio.ts`): si dos
   conductores con nombres similares disparan la creación al mismo tiempo, el perdedor de la carrera
   antes recibía un error genérico (o peor: una falsa confirmación con el usuario del OTRO tercero,
