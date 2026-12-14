@@ -3,10 +3,6 @@ import { autorizar, cuerpoJson, json } from "@/lib/api/guardia.ts";
 import { SilogtranError } from "@/lib/silogtran/cliente.ts";
 import { loginValido } from "@/lib/usuarios-silogtran/datos.ts";
 import {
-  excedeLimiteCoordinador,
-  MENSAJE_LIMITE_COORDINADOR,
-} from "@/lib/usuarios-silogtran/limite.ts";
-import {
   crearUsuario,
   normalizarDocumento,
 } from "@/lib/usuarios-silogtran/servicio.ts";
@@ -55,22 +51,6 @@ export async function POST(req: Request) {
     entidad: "tercero",
     entidadId: documento,
   };
-
-  // Rate limit por cuenta HUB: protege contra refresh descontrolado o uso en
-  // paralelo accidental de varios coordinadores desde la misma cuenta. No
-  // afecta el uso normal (un coordinador rara vez crea 20 usuarios en 5 min).
-  if (await excedeLimiteCoordinador(usuario.id, "usuario_silogtran.crear")) {
-    await registrarAuditoria({
-      ...base,
-      resultado: "denegado",
-      detalle: { estado: "limite", login },
-    });
-    return json(
-      { estado: "error", mensaje: MENSAJE_LIMITE_COORDINADOR },
-      429,
-    );
-  }
-
   try {
     const { resultado: r, vista } = await crearUsuario(
       { id: usuario.id, email: usuario.email },

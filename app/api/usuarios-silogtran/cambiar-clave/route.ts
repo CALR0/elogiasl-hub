@@ -2,10 +2,6 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { autorizar, cuerpoJson, json } from "@/lib/api/guardia.ts";
 import { SilogtranError } from "@/lib/silogtran/cliente.ts";
 import {
-  excedeLimiteCoordinador,
-  MENSAJE_LIMITE_COORDINADOR,
-} from "@/lib/usuarios-silogtran/limite.ts";
-import {
   cambiarClave,
   normalizarDocumento,
 } from "@/lib/usuarios-silogtran/servicio.ts";
@@ -39,21 +35,6 @@ export async function POST(req: Request) {
     entidad: "tercero",
     entidadId: documento,
   };
-
-  if (
-    await excedeLimiteCoordinador(usuario.id, "usuario_silogtran.cambiar_clave")
-  ) {
-    await registrarAuditoria({
-      ...base,
-      resultado: "denegado",
-      detalle: { estado: "limite" },
-    });
-    return json(
-      { estado: "error", mensaje: MENSAJE_LIMITE_COORDINADOR },
-      429,
-    );
-  }
-
   try {
     const { resultado: r, tercero } = await cambiarClave(
       { id: usuario.id, email: usuario.email },
