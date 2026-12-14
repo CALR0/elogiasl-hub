@@ -255,11 +255,17 @@ export async function registrarConductor(
         detalle: vista.impedimentos.join(" "),
       };
 
+    // Los demás candidatos sirven como respaldo si entre esta consulta y la
+    // grabación otro conductor con nombre similar toma el login elegido.
+    const candidatosRespaldo = vista.candidatos.filter(
+      (c) => c !== vista.login,
+    );
     const { resultado: r } = await crearUsuario(
       ACTOR_REGISTRO,
       documento,
       vista.login,
       soloFaltaCelular ? celular : undefined,
+      { candidatosRespaldo },
     );
     if (r.estado === "creado")
       return {

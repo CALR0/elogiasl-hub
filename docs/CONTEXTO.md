@@ -213,6 +213,16 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   `components/usuarios-silogtran/piezas.tsx`.
 - No se crea si: ya tiene usuario, no es Conductor, el celular no tiene 10 dígitos, todos los
   logins candidatos existen o falta un valor fijo en Silogtran.
+- **Colisión de login entre terceros distintos** (`crearUsuario` en `servicio.ts`): si dos
+  conductores con nombres similares disparan la creación al mismo tiempo, el perdedor de la carrera
+  antes recibía un error genérico (o peor: una falsa confirmación con el usuario del OTRO tercero,
+  porque `buscarUsuario({login})` devolvía la ficha ajena). Ahora `crearUsuario` acepta
+  `opciones.candidatosRespaldo: string[]` y verifica que el usuario encontrado tras grabar pertenezca
+  a nuestro `tercero.codigo`. El **registro público** pasa todos los candidatos de `vista.candidatos`
+  como respaldo y reintenta en silencio (el conductor solo ve el login que efectivamente quedó
+  libre). El **módulo del coordinador** envía solo el login que el coordinador eligió: si colisiona,
+  recibe un mensaje claro ("el login X ya existe en Silogtran") para que pueda escribir uno distinto,
+  sin reintentos silenciosos.
 - **Latin1:** Silogtran sirve ISO-8859-1 sin declararlo en la cabecera (la Ñ es el byte `0xD1`).
   Este flujo lee y envía en latin1 (`htmlLatin1` y `formularioLatin1` en `lib/silogtran/cliente.ts`);
   los demás módulos siguen igual.

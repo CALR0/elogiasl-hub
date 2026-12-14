@@ -72,6 +72,7 @@ async function preparar(
         usuarioExistente: { codigo: existente.codigo, login: existente.login },
         login: null,
         loginsOcupados: [],
+        candidatos: [],
         impedimentos: [
           existente.codigo
             ? `El conductor ya tiene el usuario ${existente.login || existente.codigo} en Silogtran.`
@@ -173,6 +174,7 @@ async function preparar(
     usuarioExistente: null,
     login,
     loginsOcupados,
+    candidatos,
     impedimentos,
   };
   return {
@@ -213,6 +215,7 @@ function vistaDemo(
       usuarioExistente: { codigo: "1234", login: "CUSUARIO" },
       login: null,
       loginsOcupados: [],
+      candidatos: [],
       impedimentos: ["El conductor ya tiene el usuario CUSUARIO en Silogtran."],
     };
   return {
@@ -229,6 +232,7 @@ function vistaDemo(
     usuarioExistente: null,
     login: login ?? "cprueba",
     loginsOcupados: [],
+    candidatos: [login ?? "cprueba"],
     impedimentos: celularDemo(documento, celular).pideCelular
       ? [
           "El conductor no tiene un celular de 10 dígitos en Silogtran: escríbelo para continuar.",
@@ -270,6 +274,13 @@ export async function crearUsuario(
   login: string,
   /** Celular escrito a mano, solo si el de Silogtran no tiene 10 dígitos. */
   celular?: string,
+  /**
+   * Candidatos alternativos a probar cuando `login` colisiona con otro tercero
+   * entre la consulta y la grabación. Si no se pasa (o está vacío), la
+   * colisión se reporta tal cual (caso típico del coordinador que eligió un
+   * login específico). El registro público lo usa para reintentar en silencio.
+   */
+  opciones?: { candidatosRespaldo?: string[] },
 ): Promise<{ resultado: ResultadoCreacion; vista: VistaConductor | null }> {
   if (MODO_DEMO) {
     const vista = vistaDemo(documento, login, celular);
@@ -303,57 +314,123 @@ export async function crearUsuario(
       vista: null,
     };
 
+  // Secuencia de logins a probar (sin duplicados, en orden)
+  const secuencia = [
+    ...new Set([login, ...(opciones?.candidatosRespaldo ?? [])]),
+  ];
+
   return conSilogtran(actor, async (cli) => {
-    const { vista, datos } = await preparar(cli, documento, [login], celular);
-    if (vista.usuarioExistente)
-      return {
-        resultado: {
-          estado: "existente",
-          usuarioCodigo: vista.usuarioExistente.codigo,
-          login: vista.usuarioExistente.login,
-          mensaje: `El conductor ya tiene el usuario ${vista.usuarioExistente.login} (código ${vista.usuarioExistente.codigo}) en Silogtran.`,
-        },
-        vista,
-      };
-    if (vista.impedimentos.length || !datos)
+    let ultimaVista: VistaConductor | null = null;
+    let ultimoMensaje = "";
+    const intentados: string[] = [];
+
+    for (const l of secuencia) {
+      intentados.push(l);
+      const { vista, datos } = await preparar(cli, documento, [l], celular);
+      ultimaVista = vista;
+
+      // Nuestro tercero ya tiene usuario: respondemos con ese (no es reintentable)
+      if (vista.usuarioExistente)
+        return {
+          resultado: {
+            estado: "existente",
+            usuarioCodigo: vista.usuarioExistente.codigo,
+            login: vista.usuarioExistente.login,
+            mensaje: `El conductor ya tiene el usuario ${vista.usuarioExistente.login} (código ${vista.usuarioExistente.codigo}) en Silogtran.`,
+          },
+          vista,
+        };
+
+      // Silogtran ya reporta el login como ocupado antes de intentar
+      if (vista.loginsOcupados.includes(l)) {
+        ultimoMensaje = `El login ${l} ya existe en Silogtran.`;
+        if (secuencia.length > 1) continue; // intenta el siguiente candidato
+        return {
+          resultado: {
+            estado: "error",
+            mensaje: ultimoMensaje,
+            detalles: [
+              "Prueba con otro login o deja que la pantalla sugiera uno libre.",
+            ],
+          },
+          vista,
+        };
+      }
+
+      if (vista.impedimentos.length || !datos)
+        return {
+          resultado: {
+            estado: "error",
+            mensaje: vista.impedimentos[0] ?? "No se puede crear el usuario.",
+            detalles: vista.impedimentos,
+          },
+          vista,
+        };
+
+      const respuesta = await cli.grabarUsuario(
+        camposUsuario({ ...datos, login: l, clave }),
+      );
+      // Confirmación: el login debe existir y pertenecer a NUESTRO tercero.
+      // Si pertenece a otro tercero, es una carrera con una creación paralela.
+      const encontrado = await cli.buscarUsuario({ login: l });
+      const esNuestro =
+        !!encontrado?.codigo &&
+        encontrado.terceroCodigo === datos.tercero.codigo;
+      if (esNuestro) {
+        const codigo =
+          encontrado.codigo ||
+          codigoUsuarioRespuesta(respuesta.url, respuesta.html);
+        return {
+          resultado: {
+            estado: "creado",
+            usuarioCodigo: codigo!,
+            login: l,
+            clave,
+            nombre: vista.nombre,
+            mensaje: `Usuario ${l} creado con éxito en Silogtran bajo el código ${codigo}.`,
+          },
+          vista,
+        };
+      }
+      if (encontrado?.codigo) {
+        // Otro tercero tomó este login entre la consulta y la grabación
+        ultimoMensaje = `El login ${l} fue tomado por otro conductor en el mismo instante.`;
+        if (secuencia.length > 1) continue;
+        return {
+          resultado: {
+            estado: "error",
+            mensaje: `El login ${l} ya existe en Silogtran.`,
+            detalles: [
+              "Fue creado por otro proceso mientras se grababa. Prueba con otro login.",
+            ],
+          },
+          vista,
+        };
+      }
+      // Grabar no dejó el usuario Y no hay colisión identificable: no insistir
+      const mensajes = mensajesRespuesta(respuesta.html);
       return {
         resultado: {
           estado: "error",
-          mensaje: vista.impedimentos[0] ?? "No se puede crear el usuario.",
-          detalles: vista.impedimentos,
+          mensaje:
+            mensajes[0] ??
+            "Silogtran no confirmó la creación del usuario. Revísalo en Basicos › Usuario antes de reintentar.",
+          detalles: mensajes,
         },
         vista,
       };
+    }
 
-    const respuesta = await cli.grabarUsuario(
-      camposUsuario({ ...datos, login, clave }),
-    );
-    // Confirmación: el login debe existir ahora, asociado a este tercero
-    const creado = await cli.buscarUsuario({ login });
-    const codigo =
-      creado?.codigo || codigoUsuarioRespuesta(respuesta.url, respuesta.html);
-    if (creado?.codigo)
-      return {
-        resultado: {
-          estado: "creado",
-          usuarioCodigo: codigo ?? creado.codigo,
-          login,
-          clave,
-          nombre: vista.nombre,
-          mensaje: `Usuario ${login} creado con éxito en Silogtran bajo el código ${codigo}.`,
-        },
-        vista,
-      };
-    const mensajes = mensajesRespuesta(respuesta.html);
+    // Si salimos del for, todos los candidatos de la secuencia estaban ocupados
     return {
       resultado: {
         estado: "error",
-        mensaje:
-          mensajes[0] ??
-          "Silogtran no confirmó la creación del usuario. Revísalo en Basicos › Usuario antes de reintentar.",
-        detalles: mensajes,
+        mensaje: `Los logins candidatos ya existen en Silogtran (${intentados.join(", ")}).`,
+        detalles: [
+          ultimoMensaje || "Comunícate con tu coordinador para asignar uno manualmente.",
+        ],
       },
-      vista,
+      vista: ultimaVista,
     };
   });
 }

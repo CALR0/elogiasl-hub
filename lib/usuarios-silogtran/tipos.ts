@@ -26,6 +26,10 @@ export interface VistaConductor {
   /** Primer login libre de los candidatos (null si todos están ocupados). */
   login: string | null;
   loginsOcupados: string[];
+  /** Todos los candidatos evaluados, en orden de preferencia. Sirve para
+   *  reintentar con alternativas si el elegido colisiona con otro tercero
+   *  entre la consulta y la grabación. */
+  candidatos: string[];
   /** Por qué no se puede crear (vacío = se puede). */
   impedimentos: string[];
 }
