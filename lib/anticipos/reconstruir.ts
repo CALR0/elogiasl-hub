@@ -213,17 +213,26 @@ export async function previsualizarReconstruccion(
   candidatos: AnticipoReconstruible[];
   mensaje?: string;
 }> {
-  // Doble candado: si el Log ya trae payloads, NO hay que reconstruir.
+  // Consulto el Log de la Interfaz: cada AnticipoContabSet.create tiene su
+  // propio (Zplanilla, Xblnr, Lifnr). Lo uso para marcar por transferencia,
+  // NO para cortar la planilla entera: un manifiesto puede tener un anticipo
+  // ya migrado y un sobreanticipo que nunca llego al Log.
   const htmlLog = await conSilogtran(actor, (cli) =>
     cli.buscarLogInterfaz(tipo, valor),
   );
   const payloadsEnLog = parsearPayloads(htmlLog, tipo, valor);
-  if (payloadsEnLog.length)
-    return {
-      candidatos: [],
-      mensaje:
-        "Silogtran si tiene los payloads en el Log de la Interfaz. Usa la migracion normal, no la reconstruccion.",
+  const clavesEnLog = new Set<string>();
+  for (const p of payloadsEnLog) {
+    const d = (p.payload.data ?? {}) as {
+      Zplanilla?: string;
+      Xblnr?: string;
+      Lifnr?: string;
     };
+    if (d.Zplanilla && d.Xblnr && d.Lifnr)
+      clavesEnLog.add(
+        `${normalizarPlanilla(d.Zplanilla)}|${d.Xblnr}|${d.Lifnr}`,
+      );
+  }
 
   const candidatos: AnticipoReconstruible[] = [];
   const planilla = tipo === "planilla" ? normalizarPlanilla(valor) : null;
@@ -262,6 +271,11 @@ export async function previsualizarReconstruccion(
     }
   }
 
+  // Marco los que ya estan en el Log: estos NO se reconstruyen (usar Migrar).
+  for (const c of candidatos) {
+    const k = `${c.planilla}|${c.comprobanteEgreso}|${c.documento}`;
+    if (clavesEnLog.has(k)) c.enLogInterfaz = true;
+  }
   await marcarYaReconstruidos(candidatos);
   return { candidatos };
 }

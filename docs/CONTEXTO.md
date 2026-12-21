@@ -259,7 +259,12 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   `Hkont=1110102005`, `id_internal=901056917`, `source=dml`, `specversion=1.0`,
   `datacontenttype=application/json`, `time=2018-04-05T17:31:00Z`) y el `type` se fijan en
   `lib/anticipos/reconstruir.ts` (validados contra 12 payloads reales). `id` se autogenera como UUID.
-  Flujo: `preview` lee Silogtran y arma candidatos (nunca escribe); `enviar` llama la RPC
+  Flujo: `preview` consulta el Log de la Interfaz y arma el set de `(planilla, xblnr, lifnr)`
+  ya presentes; luego lee el consolidado (o los consolidados asociados al manifiesto) y por cada
+  transferencia marca `enLogInterfaz: true` cuando su triple ya salió en el Log (va por la pestaña
+  Migrar) o la deja como candidato real de reconstrucción. **Nunca corta la planilla entera**: un
+  manifiesto puede tener un anticipo ya migrado y un sobreanticipo que nunca llegó al Log —
+  ambos aparecen en la tabla con estados distintos. `enviar` llama la RPC
   `anticipos_reconstruidos_reservar` (INSERT ON CONFLICT DO NOTHING por `(planilla, xblnr, lifnr)`)
   y solo si gana la carrera envía a AWS; `cerrar` graba estado y respuesta. Las que ya estaban
   reconstruidas se devuelven como `YaMigrado` sin reenviar. Los errores de red (sin respuesta de AWS)

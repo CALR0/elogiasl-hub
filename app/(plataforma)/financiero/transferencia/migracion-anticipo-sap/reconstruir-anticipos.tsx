@@ -131,10 +131,11 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
         avisos.push(`${v}: ${(e as Error).message}`);
       }
     }
-    // Marco por defecto los que NO esten ya reconstruidos
+    // Marco por defecto los que NO esten ya reconstruidos ni esten ya en el Log
     const nuevaSeleccion: Record<string, boolean> = {};
     for (const c of acumulados)
-      nuevaSeleccion[claveCandidato(c)] = !c.yaReconstruido;
+      nuevaSeleccion[claveCandidato(c)] =
+        !c.yaReconstruido && !c.enLogInterfaz;
     setCandidatos(acumulados);
     setSeleccion(nuevaSeleccion);
     if (avisos.length) setAviso(avisos.join(" · "));
@@ -204,11 +205,14 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
     setAviso(undefined);
   }
 
-  const seleccionables = candidatos.filter((c) => !c.yaReconstruido);
+  const seleccionables = candidatos.filter(
+    (c) => !c.yaReconstruido && !c.enLogInterfaz,
+  );
   const seleccionados = seleccionables.filter(
     (c) => seleccion[claveCandidato(c)],
   ).length;
   const yaReconstruidos = candidatos.filter((c) => c.yaReconstruido).length;
+  const enLog = candidatos.filter((c) => c.enLogInterfaz).length;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(300px,360px)_1fr] lg:items-start">
@@ -343,6 +347,11 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
                     {yaReconstruidos === 1 ? "" : "s"}
                   </span>
                 )}
+                {enLog > 0 && (
+                  <span className="text-muted-foreground ml-2 text-sm font-normal">
+                    · {enLog} en el Log (usa Migrar)
+                  </span>
+                )}
               </h2>
               <Button
                 onClick={() => void enviar()}
@@ -416,8 +425,12 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
                             <input
                               type="checkbox"
                               aria-label="Seleccionar"
-                              disabled={c.yaReconstruido}
-                              checked={!!seleccion[k] && !c.yaReconstruido}
+                              disabled={c.yaReconstruido || c.enLogInterfaz}
+                              checked={
+                                !!seleccion[k] &&
+                                !c.yaReconstruido &&
+                                !c.enLogInterfaz
+                              }
                               onChange={(e) =>
                                 setSeleccion({
                                   ...seleccion,
@@ -453,6 +466,11 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
                                     · {fechaHora(c.reconstruidoPrevio.creadoEn)}
                                   </span>
                                 )}
+                              </span>
+                            ) : c.enLogInterfaz ? (
+                              <span className="bg-construccion-bg text-construccion inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
+                                <TriangleAlert className="size-3" aria-hidden />
+                                En el Log · usa Migrar
                               </span>
                             ) : (
                               <span className="text-muted-foreground text-xs">

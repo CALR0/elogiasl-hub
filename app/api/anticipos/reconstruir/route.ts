@@ -60,9 +60,12 @@ export async function POST(req: Request) {
     const candidatos = cuerpo?.candidatos as AnticipoReconstruible[] | undefined;
     if (!Array.isArray(candidatos) || !candidatos.length)
       return json({ error: "No hay anticipos seleccionados." }, 400);
-    // Volvemos a filtrar los que el usuario pueda haber dejado marcados como
-    // yaReconstruidos: no se reenvian, la BD tambien los filtraria por UNIQUE.
-    const frescos = candidatos.filter((c) => !c.yaReconstruido);
+    // Volvemos a filtrar los que el usuario pueda haber dejado marcados:
+    // yaReconstruidos (bloqueados por UNIQUE) y enLogInterfaz (ya existen en
+    // Silogtran, son el flujo de Migrar, no de Reconstruir).
+    const frescos = candidatos.filter(
+      (c) => !c.yaReconstruido && !c.enLogInterfaz,
+    );
     if (!frescos.length)
       return json({ filas: [], simulado: simulaCreacion() });
 
