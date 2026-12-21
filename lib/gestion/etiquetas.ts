@@ -22,6 +22,8 @@ export const ACCIONES_AUDITORIA: Record<string, string> = {
   "usuario.accesos": "Cambió los accesos individuales de un usuario",
   "auditoria.exportar": "Exportó logs",
   "anticipo.migrar": "Migró un anticipo a SAP",
+  "anticipo.reconstruir":
+    "Reconstruyó un anticipo desde Silogtran (sin payload en el Log)",
   "ficha.consultar": "Consultó una ficha técnica",
   "ficha.exportar": "Exportó fichas a Excel",
   "silogtran.sesion": "Inició sesión en Silogtran (cuenta de servicio)",

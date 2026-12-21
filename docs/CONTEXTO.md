@@ -250,6 +250,27 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   envía a AWS (`X_API_KEY`, solo servidor) y confirma en `/logs` (idempotente: no reenvía lo ya
   migrado ni repetidos del lote). Sin `X_API_KEY` (o `SIMULATE_CREATE=true`) queda en **modo
   simulado**, como en SMA. `npm run test:anticipos` prueba el parser.
+- **Reconstrucción (2026-12-21)** — pestaña "Reconstruir" en la misma página, para cuando Silogtran
+  no generó el payload en el Log de la Interfaz (incidente en los servicios). Los 5 campos variables
+  del payload `AnticipoContabSet.create` salen de la pantalla del consolidado
+  (`Financiero.Transferencia.Home_111`, fila `ItemsTercero`): `tercero_documento`→`Lifnr`,
+  `ComegrCodigo`→`Xblnr`, `valor`→`Wrbtr`, `reptra_numerodocumento`→`Zplanilla`; `Budat` sale del
+  evento "GENERACION DEL MANIFIESTO" (fecha+hora exacta). Los 6 campos constantes (`Bukrs=DA25`,
+  `Hkont=1110102005`, `id_internal=901056917`, `source=dml`, `specversion=1.0`,
+  `datacontenttype=application/json`, `time=2018-04-05T17:31:00Z`) y el `type` se fijan en
+  `lib/anticipos/reconstruir.ts` (validados contra 12 payloads reales). `id` se autogenera como UUID.
+  Flujo: `preview` lee Silogtran y arma candidatos (nunca escribe); `enviar` llama la RPC
+  `anticipos_reconstruidos_reservar` (INSERT ON CONFLICT DO NOTHING por `(planilla, xblnr, lifnr)`)
+  y solo si gana la carrera envía a AWS; `cerrar` graba estado y respuesta. Las que ya estaban
+  reconstruidas se devuelven como `YaMigrado` sin reenviar. Los errores de red (sin respuesta de AWS)
+  liberan la reserva para permitir reintento; si AWS respondió con error, la reserva queda y bloquea
+  nuevos envíos (el mismo payload no va a prosperar). **Doble candado** antes de reconstruir:
+  `preview` re-consulta el Log de la Interfaz; si Silogtran ya tiene el payload, muestra el aviso
+  y no deja reconstruir. **Riesgo residual**: si Silogtran corre la interfaz **después** de que
+  el HUB reconstruyó, SAP podría recibir el anticipo dos veces (nuestro UUID + el suyo). El HUB no
+  puede prevenirlo; la auditoría deja `reconstruido: true` para que soporte SAP identifique y anule.
+  Auditoría: `anticipo.reconstruir` (una entrada por fila, con `tercero`, `documento`, `payload`,
+  `http`, `id`, `enviado_a_sap`). Migración `20261221000000_anticipos_reconstruidos.sql`.
 
 ### Despacho › Manifiesto › Expedir manifiesto SICETAC — nuevo (2026-11-02)
 Para manifiestos que el Ministerio rechazó con **MAN045** (flete por debajo del SICETAC). Basado en

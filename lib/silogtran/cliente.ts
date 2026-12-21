@@ -28,6 +28,8 @@ const REMESA_PAGE = (codigo: string) =>
   `index.php?page=Despacho.Remesa_003.Home_111&remesa_codigo=${encodeURIComponent(codigo)}`;
 const MANIFIESTO_PAGE = (codigo: string) =>
   `index.php?page=Despacho.Manifiesto_003.Home_111&manifiesto_codigo=${encodeURIComponent(codigo)}`;
+const CONSOLIDADO_PAGE = (codigo: string) =>
+  `index.php?page=Financiero.Transferencia.Home_111&contra_codigo=${encodeURIComponent(codigo)}`;
 const CIUDAD_PAGE = (codigo: string) =>
   `index.php?page=Basicos.Ciudad.Home&ciudad_codigo=${encodeURIComponent(codigo)}`;
 // Básicos › Usuario (crear usuario de un conductor) y búsqueda de terceros
@@ -565,6 +567,28 @@ export class Silogtran {
       if (!r.text.includes("ciudad_codigodane"))
         throw new SilogtranError(
           `No se encontró la ciudad con código ${codigo} en Silogtran.`,
+        );
+      return r.text;
+    });
+  }
+
+  /**
+   * HTML del consolidado de transferencia (Financiero.Transferencia.Home_111).
+   * Trae el detalle de cada transferencia (fila ItemsTercero) con los campos
+   * ocultos `tercero_documento`, `ComegrCodigo`, `valor`, `tipocomprobante` y
+   * `reptra_numerodocumento`: justo lo necesario para reconstruir el payload
+   * de SAP cuando el Log de la Interfaz vino vacio.
+   */
+  paginaConsolidado(codigo: string) {
+    return this.enCola(async () => {
+      const r = await this.html(CONSOLIDADO_PAGE(codigo));
+      if (esLogin(r.text))
+        throw new SilogtranError("La sesión de Silogtran expiró.", {
+          sesionExpirada: true,
+        });
+      if (!r.text.includes("ItemsTercero"))
+        throw new SilogtranError(
+          `No se encontró el consolidado ${codigo} en Silogtran.`,
         );
       return r.text;
     });
