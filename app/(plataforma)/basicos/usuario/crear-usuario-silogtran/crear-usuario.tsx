@@ -7,6 +7,7 @@ import {
   KeyRound,
   Link2,
   LoaderCircle,
+  RefreshCcw,
   Search,
   TriangleAlert,
   UserCheck,
@@ -19,6 +20,7 @@ import { Dialogo } from "@/components/ui/dialogo";
 import { Field, Input } from "@/components/ui/field";
 import {
   claveValidaCambio,
+  generarClaveAleatoria,
   loginValido,
   type ResultadoCambioClave,
   type ResultadoCreacion,
@@ -459,8 +461,11 @@ function CambiarClave({
   documento: string;
   login: string;
 }) {
-  const [modo, setModo] = useState<"defecto" | "otra">("defecto");
-  const [clave, setClave] = useState("");
+  const [modo, setModo] = useState<"aleatoria" | "personalizada">("aleatoria");
+  const [claveAleatoria, setClaveAleatoria] = useState(() =>
+    generarClaveAleatoria(),
+  );
+  const [clavePersonal, setClavePersonal] = useState("");
   const [confirmar, setConfirmar] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] =
@@ -469,7 +474,9 @@ function CambiarClave({
       null,
     );
 
-  const claveOk = modo === "defecto" || claveValidaCambio(clave);
+  const claveFinal =
+    modo === "aleatoria" ? claveAleatoria : clavePersonal;
+  const claveOk = claveValidaCambio(claveFinal);
 
   async function cambiar() {
     setConfirmar(false);
@@ -478,7 +485,7 @@ function CambiarClave({
       setResultado(
         await pedir<ResultadoCambioClave>(
           "/api/usuarios-silogtran/cambiar-clave",
-          { documento, ...(modo === "otra" && { clave }) },
+          { documento, clave: claveFinal },
         ),
       );
     } catch (e) {
@@ -486,6 +493,10 @@ function CambiarClave({
     } finally {
       setEnviando(false);
     }
+  }
+
+  function regenerar() {
+    setClaveAleatoria(generarClaveAleatoria());
   }
 
   if (resultado?.estado === "cambiada")
@@ -518,8 +529,8 @@ function CambiarClave({
       <div className="flex flex-wrap gap-4 text-sm" role="radiogroup">
         {(
           [
-            ["defecto", "Clave por defecto"],
-            ["otra", "Escribir otra"],
+            ["aleatoria", "Generar aleatoria"],
+            ["personalizada", "Personalizada"],
           ] as const
         ).map(([valor, texto]) => (
           <label key={valor} className="flex items-center gap-2">
@@ -535,13 +546,39 @@ function CambiarClave({
           </label>
         ))}
       </div>
-      {modo === "otra" && (
+      {modo === "aleatoria" ? (
+        <Field
+          id="clave-aleatoria"
+          label="Nueva contraseña (aleatoria)"
+          hint="Se genera automáticamente cumpliendo la política de Silogtran. Pulsa Regenerar si quieres otra antes de grabar."
+        >
+          <div className="flex gap-2">
+            <Input
+              id="clave-aleatoria"
+              value={claveAleatoria}
+              readOnly
+              className="font-mono"
+              onFocus={(e) => e.currentTarget.select()}
+            />
+            <Button
+              type="button"
+              variante="secundario"
+              onClick={regenerar}
+              disabled={enviando}
+              title="Regenerar"
+              aria-label="Regenerar"
+            >
+              <RefreshCcw className="size-4" aria-hidden />
+            </Button>
+          </div>
+        </Field>
+      ) : (
         <Field
           id="clave-nueva"
           label="Nueva contraseña"
           hint="Mínimo 10, con número, mayúscula, minúscula y un símbolo (ej.: *, ., #)."
           error={
-            clave && !claveValidaCambio(clave)
+            clavePersonal && !claveValidaCambio(clavePersonal)
               ? "Mínimo 10, con número, mayúscula, minúscula y un símbolo."
               : undefined
           }
@@ -549,8 +586,8 @@ function CambiarClave({
           <Input
             id="clave-nueva"
             autoComplete="off"
-            value={clave}
-            onChange={(e) => setClave(e.target.value.trim())}
+            value={clavePersonal}
+            onChange={(e) => setClavePersonal(e.target.value.trim())}
             disabled={enviando}
           />
         </Field>
@@ -588,8 +625,9 @@ function CambiarClave({
         <p className="text-sm">
           Se cambiará la contraseña del usuario{" "}
           <strong className="font-mono">{login}</strong> en Silogtran
-          {modo === "defecto" ? " por la clave por defecto" : ""}. La anterior
-          dejará de funcionar.
+          {modo === "aleatoria"
+            ? " por la que se generó aleatoriamente"
+            : ""}. La anterior dejará de funcionar.
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <Button variante="secundario" onClick={() => setConfirmar(false)}>

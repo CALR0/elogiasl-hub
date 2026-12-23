@@ -23,6 +23,42 @@ export const claveValida = (c: string) =>
 export const claveValidaCambio = (c: string) =>
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{10,}$/.test(c);
 
+/**
+ * Genera una clave aleatoria que cumple `claveValidaCambio`: 12 caracteres,
+ * garantizando una mayúscula, una minúscula, un dígito y un símbolo.
+ * Para el servidor usa crypto.getRandomValues; en navegador también existe.
+ */
+export function generarClaveAleatoria(longitud = 12): string {
+  const minus = "abcdefghijkmnpqrstuvwxyz"; // sin l/o para evitar confusión
+  const mayus = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // sin I/O
+  const digitos = "23456789"; // sin 0/1
+  const simbolos = "*.#$@!?-_+";
+  const todos = minus + mayus + digitos + simbolos;
+  const bytes = new Uint8Array(Math.max(longitud, 10));
+  crypto.getRandomValues(bytes);
+  const pick = (alfabeto: string, i: number) =>
+    alfabeto[bytes[i] % alfabeto.length];
+  // Fijo las primeras 4 posiciones para garantizar cada categoría
+  const partes = [
+    pick(minus, 0),
+    pick(mayus, 1),
+    pick(digitos, 2),
+    pick(simbolos, 3),
+  ];
+  for (let i = 4; i < longitud; i++) partes.push(pick(todos, i));
+  // Shuffle Fisher-Yates para que las categorías no estén siempre al inicio
+  const extra = new Uint8Array(longitud);
+  crypto.getRandomValues(extra);
+  for (let i = partes.length - 1; i > 0; i--) {
+    const j = extra[i] % (i + 1);
+    [partes[i], partes[j]] = [partes[j], partes[i]];
+  }
+  const clave = partes.join("");
+  // Garantía: si por mala suerte del shuffle quedó inválida (imposible por
+  // construcción, pero por si acaso), reintenta
+  return claveValidaCambio(clave) ? clave : generarClaveAleatoria(longitud);
+}
+
 /** Lo que se va a grabar en Silogtran para un conductor (o por qué no se puede). */
 export interface VistaConductor {
   documento: string;

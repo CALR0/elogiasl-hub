@@ -14,8 +14,11 @@ import {
   grabadoRechazado,
   candidatosLogin,
   celularValido,
+  claveReutilizada,
   claveValida,
   claveValidaCambio,
+  generarClaveAleatoria,
+  mensajesRespuesta,
   leerSugerencias,
   loginOcupado,
   loginValido,
@@ -104,6 +107,35 @@ assert.equal(
 assert.equal(claveValidaCambio("Prueba2027*"), true);
 assert.equal(claveValidaCambio("Abc1*xyzw"), false, "menos de 10 caracteres");
 assert.equal(claveValidaCambio("abcdefg123*"), false, "sin mayúscula");
+
+// Generador aleatorio: siempre cumple la política de cambio
+for (let i = 0; i < 100; i++) {
+  const c = generarClaveAleatoria();
+  assert.equal(
+    claveValidaCambio(c),
+    true,
+    `generarClaveAleatoria produjo "${c}" que no cumple la política`,
+  );
+  assert.equal(c.length, 12);
+}
+
+// Captura del motivo "clave reutilizada" dentro de HTML suelto de Silogtran
+const htmlRechazoClave = `
+  <div id="mensaje">Registro NO ha sido Guardado.</div>
+  <script>alert('La Nueva Clave ha sido utilizada Antes')</script>
+`;
+const msgsClave = mensajesRespuesta(htmlRechazoClave);
+assert.equal(
+  claveReutilizada(msgsClave),
+  true,
+  "detecta el mensaje de clave reutilizada",
+);
+const htmlRechazoGenerico = `<div id="mensaje">El registro NO ha sido guardado!</div>`;
+assert.equal(
+  claveReutilizada(mensajesRespuesta(htmlRechazoGenerico)),
+  false,
+  "no marca como reutilizada cuando no hay motivo específico",
+);
 
 // ─── Respuestas AJAX de PRADO ────────────────────────────────────────────────
 const accion = (texto: string) =>

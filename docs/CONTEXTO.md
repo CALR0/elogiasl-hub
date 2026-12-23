@@ -169,6 +169,11 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   select: el JS (`CParejaListBox`) deja en `…_hiddenA`/`…_hiddenB` `valor:undefined_TEXTO` separados
   por `;`, y eso es lo que se envía. El "motivo de la actualización" (`evento_justificacion_edicion`)
   solo existe al editar un usuario; se envía "Creacion usuario" y en uno nuevo PRADO lo ignora.
+- **Modo de cambiar contraseña** (coordinador, 2026-12-23): dos opciones solamente — "Generar
+  aleatoria" (default) o "Personalizada". Ya no hay "clave por defecto": la aleatoria se arma con
+  `generarClaveAleatoria` (`tipos.ts`, 12 chars, cumple `claveValidaCambio`) y se muestra para que
+  el coordinador se la pase al conductor. Esto evita el error de "clave ya usada antes" que ocurre
+  al reutilizar la inicial del create.
 - **Dos políticas de clave distintas** (Silogtran):
   - **AL CREAR** (`claveValida`): mínimo 6, mayús + minús + dígito, SOLO alfanumérico. Con un
     símbolo (`*`, `.`…) Silogtran responde "El registro NO ha sido guardado!" sin decir por qué.

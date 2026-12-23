@@ -10,6 +10,7 @@ import {
   grabadoRechazado,
   candidatosLogin,
   celularValido,
+  claveReutilizada,
   claveValida,
   claveValidaCambio,
   codigoUsuarioRespuesta,
@@ -513,6 +514,19 @@ export async function cambiarClave(
     const antes = asignacionesUsuario(r.antes);
     if (grabadoRechazado(r.html)) {
       const mensajes = mensajesRespuesta(r.html);
+      // Motivo específico: historial de claves. Silogtran no deja reusar una
+      // clave que el conductor ya tuvo (incluye la inicial del create).
+      if (claveReutilizada(mensajes))
+        return {
+          resultado: {
+            estado: "error",
+            mensaje: claveNueva
+              ? "Silogtran rechazó la clave: el conductor ya la usó antes. Escribe una distinta."
+              : "Silogtran rechazó la clave por defecto porque el conductor ya la usó antes. Escribe una clave personalizada distinta.",
+            detalles: mensajes,
+          },
+          tercero,
+        };
       return {
         resultado: {
           estado: "error",

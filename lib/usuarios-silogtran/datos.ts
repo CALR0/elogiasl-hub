@@ -108,7 +108,11 @@ export function candidatosLogin(t: {
 
 export { loginValido } from "./tipos.ts";
 
-export { claveValida, claveValidaCambio } from "./tipos.ts";
+export {
+  claveValida,
+  claveValidaCambio,
+  generarClaveAleatoria,
+} from "./tipos.ts";
 
 /** Textos que una respuesta AJAX de PRADO pone en la página (Element.update). */
 export function textosCallback(respuesta: string): string[] {
@@ -226,8 +230,25 @@ export function camposUsuario(d: DatosUsuario): Record<string, string> {
 /** Mensajes visibles en la respuesta de "Grabar Usuario" (alertas y avisos de error). */
 export function mensajesRespuesta(html: string): string[] {
   const salida = new Set<string>();
+  // alert('...') y alert("..."): JavaScript tradicional
   for (const m of html.matchAll(/alert\(\s*['"]([^'"]{3,300})['"]\s*\)/g))
     salida.add(limpio(m[1]));
+  // Patrones específicos que a veces vienen fuera de un alert() formal:
+  // Silogtran usa mensajes como "Registro NO ha sido Guardado." o "La Nueva
+  // Clave ha sido utilizada Antes" dentro de PRADO responses o inline text.
+  const extras = [
+    /Registro\s+NO\s+ha\s+sido\s+[Gg]uardado[.!]?/g,
+    /El\s+[Rr]egistro\s+NO\s+ha\s+sido\s+guardado[!.]?/g,
+    /La\s+Nueva\s+Clave\s+ha\s+sido\s+utilizada\s+Antes[.!]?/gi,
+    /La\s+clave[^<"']{3,150}/gi,
+    /contrase[ñn]a[^<"']{3,150}utiliz[ao]da[^<"']{0,50}/gi,
+  ];
+  for (const re of extras) {
+    for (const m of html.matchAll(re)) {
+      const t = limpio(m[0]);
+      if (t.length >= 5 && t.length <= 300) salida.add(t);
+    }
+  }
   const $ = cheerio.load(html);
   $("script,style").remove();
   $(
@@ -238,6 +259,10 @@ export function mensajesRespuesta(html: string): string[] {
   });
   return [...salida];
 }
+
+/** True si Silogtran rechazó la clave por historial ("utilizada antes"). */
+export const claveReutilizada = (msgs: string[]) =>
+  msgs.some((m) => /clave[^.!]*utilizada\s+antes/i.test(m));
 
 /** Código del usuario recién grabado, si la respuesta lo trae. */
 export function codigoUsuarioRespuesta(url: string, html: string) {
