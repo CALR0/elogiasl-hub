@@ -34,6 +34,8 @@ export const ACCIONES_AUDITORIA: Record<string, string> = {
     "Consultó un conductor para crear su usuario en Silogtran",
   "usuario_silogtran.cambiar_clave":
     "Cambió la clave del usuario de un conductor en Silogtran",
+  "usuario_silogtran.actualizar_area":
+    "Pasó el área del usuario de un conductor a TRAFICO",
   "conductor.registro": "Registro público de un conductor (usuario Silogtran)",
   "usuario_silogtran.crear": "Creó el usuario de un conductor en Silogtran",
   "trafico.consultar": "Consultó un vehículo o viaje en Control T",

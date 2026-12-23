@@ -22,6 +22,7 @@ export const VALORES_USUARIO = {
   grupo: "CONDUCTOR",
   motivo: "Creacion usuario",
   motivoCambioClave: "Actualizacion contraseña",
+  motivoCambioArea: "Actualizacion area a TRAFICO",
 } as const;
 
 export interface TerceroSilogtran {
@@ -270,6 +271,41 @@ export function camposCambioClave(
     // Con cada cambio de clave el usuario queda ACTIVO
     [m("estado_codigo")]: activo.valor,
   };
+}
+
+/**
+ * Campos para pasar el área del usuario a TRAFICO (el resto del formulario
+ * queda como viene). Deja el usuario ACTIVO y pone el motivo requerido.
+ * Utilidad temporal para migrar los conductores que se crearon antes con
+ * "SOLO CONSULTA" (ver /basicos/usuario/crear-usuario-silogtran/area-trafico).
+ */
+export function camposCambioArea(
+  /** Formulario actual del usuario: de ahí sale el valor de Estado ACTIVO. */
+  formulario: string,
+): Record<string, string> {
+  const m = (n: string) => `ctl0$MainModule$${n}`;
+  const activo = opcionesSelect(formulario, "estado_codigo").find(
+    (o) => o.texto.toUpperCase() === "ACTIVO",
+  );
+  if (!activo)
+    throw new Error(
+      "No se encontró el estado ACTIVO en el formulario del usuario.",
+    );
+  return {
+    [m("area_codigo")]: VALORES_USUARIO.areaTrafico,
+    [m("evento_justificacion_edicion")]: VALORES_USUARIO.motivoCambioArea,
+    [m("estado_codigo")]: activo.valor,
+  };
+}
+
+/** Lee el value del select area_codigo tal como viene en el formulario. */
+export function areaActual(html: string): string {
+  const $ = cheerio.load(html);
+  const sel = $('select[name="ctl0$MainModule$area_codigo"]');
+  const elegida = sel.find("option[selected]").first();
+  return limpio(
+    (elegida.length ? elegida : sel.find("option").first()).attr("value") ?? "",
+  );
 }
 
 /** Login, grupos y centros de costo asignados de un usuario (su formulario de edición). */
