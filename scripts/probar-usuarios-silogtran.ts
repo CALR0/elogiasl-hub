@@ -16,7 +16,6 @@ import {
   celularValido,
   claveReutilizada,
   claveValida,
-  claveValidaCambio,
   generarClaveAleatoria,
   mensajesRespuesta,
   leerSugerencias,
@@ -98,25 +97,22 @@ assert.equal(
   "Silogtran no acepta símbolos AL CREAR",
 );
 assert.equal(claveValida("Prueba2027"), true);
-// Política de cambio: estrictamente más fuerte (10 + símbolo)
-assert.equal(
-  claveValidaCambio("Prueba2027"),
-  false,
-  "La clave de creación no sirve para cambiar (falta símbolo)",
-);
-assert.equal(claveValidaCambio("Prueba2027*"), true);
-assert.equal(claveValidaCambio("Abc1*xyzw"), false, "menos de 10 caracteres");
-assert.equal(claveValidaCambio("abcdefg123*"), false, "sin mayúscula");
 
-// Generador aleatorio: siempre cumple la política de cambio
+// Generador aleatorio: siempre cumple la política del admin de Silogtran
+// (misma que al crear: 6+ alfanumérica con mayús + minús + dígito)
 for (let i = 0; i < 100; i++) {
   const c = generarClaveAleatoria();
   assert.equal(
-    claveValidaCambio(c),
+    claveValida(c),
     true,
     `generarClaveAleatoria produjo "${c}" que no cumple la política`,
   );
-  assert.equal(c.length, 12);
+  assert.equal(c.length, 8);
+  assert.equal(
+    /[^A-Za-z0-9]/.test(c),
+    false,
+    `generarClaveAleatoria produjo "${c}" con símbolos, Silogtran los rechaza`,
+  );
 }
 
 // Captura del motivo "clave reutilizada" dentro de HTML suelto de Silogtran

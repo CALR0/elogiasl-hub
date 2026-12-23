@@ -169,21 +169,18 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   select: el JS (`CParejaListBox`) deja en `…_hiddenA`/`…_hiddenB` `valor:undefined_TEXTO` separados
   por `;`, y eso es lo que se envía. El "motivo de la actualización" (`evento_justificacion_edicion`)
   solo existe al editar un usuario; se envía "Creacion usuario" y en uno nuevo PRADO lo ignora.
-- **Modo de cambiar contraseña** (coordinador, 2026-12-23): dos opciones solamente — "Generar
-  aleatoria" (default) o "Personalizada". Ya no hay "clave por defecto": la aleatoria se arma con
-  `generarClaveAleatoria` (`tipos.ts`, 12 chars, cumple `claveValidaCambio`) y se muestra para que
-  el coordinador se la pase al conductor. Esto evita el error de "clave ya usada antes" que ocurre
-  al reutilizar la inicial del create.
-- **Dos políticas de clave distintas** (Silogtran):
-  - **AL CREAR** (`claveValida`): mínimo 6, mayús + minús + dígito, SOLO alfanumérico. Con un
-    símbolo (`*`, `.`…) Silogtran responde "El registro NO ha sido guardado!" sin decir por qué.
-  - **AL CAMBIAR** (`claveValidaCambio`): mínimo 10, mayús + minús + dígito, **mínimo un símbolo**.
-    Si se envía una clave sin símbolo al cambiar, Silogtran responde "grabado con éxito" pero
-    silenciosamente **deja la clave anterior intacta** (descubierto el 2026-12-23: una reset a la
-    clave de creación "Elogia2027" no tomaba efecto). El HUB valida antes para no caer en esto.
-  - Son políticas estrictamente contradictorias: la de create no sirve para change y viceversa.
-  - Default del create: `SILOG_CLAVE_USUARIO_NUEVO` (ej. `Elogia2027`).
-  - Default del change: `SILOG_CLAVE_USUARIO_CAMBIO` si está; si no, `SILOG_CLAVE_USUARIO_NUEVO + "*"`.
+- **Modo de cambiar contraseña** (coordinador, 2026-12-23): dos opciones — "Generar aleatoria"
+  (default) o "Personalizada". Ya no hay "clave por defecto" (siempre la misma): el riesgo era
+  colisionar con la clave inicial que ya está en el historial del conductor y Silogtran la rechaza
+  con "La Nueva Clave ha sido utilizada Antes". La aleatoria se arma con `generarClaveAleatoria`
+  (`tipos.ts`, 8 chars alfanuméricos) y se muestra para que el coordinador se la pase al conductor.
+- **Política de clave del admin de Silogtran** (`claveValida`, igual al crear y al cambiar desde
+  `Basicos.Usuario.Home`): mínimo 6, mayús + minús + dígito, SOLO alfanumérico. Silogtran lo dice
+  en pantalla: "Clave de minimo 6 caracteres, al menos un numero, una mayuscula y una minuscula.
+  No se Debe Digitar Caracteres Extraños". Con un símbolo responde "El registro NO ha sido
+  guardado!". Nota: la pantalla que Silogtran muestra al primer login para forzar cambio sí usa
+  otra política (10 + símbolo), pero esa no la ve el admin.
+- Default del create: `SILOG_CLAVE_USUARIO_NUEVO` (ej. `Elogia2027`).
 - **Celular:** si el `Celular1` de Silogtran no tiene 10 dígitos (o está vacío), la pantalla pide
   escribirlo y ese se usa para "Usuario celular" (no se modifica la ficha del tercero).
 - **Usuario existente:** si `Basicos.Usuario.Buscar` por tercero trae un usuario, la consulta se

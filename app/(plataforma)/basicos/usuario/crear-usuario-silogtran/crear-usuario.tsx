@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Dialogo } from "@/components/ui/dialogo";
 import { Field, Input } from "@/components/ui/field";
 import {
-  claveValidaCambio,
+  claveValida,
   generarClaveAleatoria,
   loginValido,
   type ResultadoCambioClave,
@@ -476,7 +476,7 @@ function CambiarClave({
 
   const claveFinal =
     modo === "aleatoria" ? claveAleatoria : clavePersonal;
-  const claveOk = claveValidaCambio(claveFinal);
+  const claveOk = claveValida(claveFinal);
 
   async function cambiar() {
     setConfirmar(false);
@@ -576,10 +576,10 @@ function CambiarClave({
         <Field
           id="clave-nueva"
           label="Nueva contraseña"
-          hint="Mínimo 10, con número, mayúscula, minúscula y un símbolo (ej.: *, ., #)."
+          hint="Mínimo 6, con número, mayúscula y minúscula. Solo letras y números (sin símbolos)."
           error={
-            clavePersonal && !claveValidaCambio(clavePersonal)
-              ? "Mínimo 10, con número, mayúscula, minúscula y un símbolo."
+            clavePersonal && !claveValida(clavePersonal)
+              ? "Mínimo 6, con número, mayúscula y minúscula, sin símbolos."
               : undefined
           }
         >

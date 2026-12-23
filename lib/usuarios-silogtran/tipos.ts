@@ -2,51 +2,38 @@
 export const loginValido = (l: string) => /^[a-z][a-z0-9]{2,19}$/.test(l);
 
 /**
- * Política de clave de Silogtran AL CREAR: mínimo 6, con número, mayúscula y
- * minúscula, y SOLO letras y números. Un símbolo (*, ., #…) hace que
- * Silogtran responda "El registro NO ha sido guardado!" sin decir por qué.
+ * Política de clave del formulario de Silogtran (igual para CREAR y CAMBIAR
+ * desde `Basicos.Usuario.Home`): mínimo 6, con número, mayúscula y minúscula,
+ * y SOLO letras y números. Silogtran lo dice en pantalla: "Clave de minimo 6
+ * caracteres, al menos un numero, una mayuscula y una minuscula. No se Debe
+ * Digitar Caracteres Extraños". Un símbolo (*, ., #…) hace que Silogtran
+ * responda "El registro NO ha sido guardado!" sin más detalle.
+ *
+ * Ojo: la pantalla de forzar cambio al primer login dentro de Silogtran usa
+ * OTRA política más estricta (10 + símbolo), pero esa no la ve el admin; la
+ * del admin es esta.
  */
 export const claveValida = (c: string) =>
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[a-zA-Z\d]{6,}$/.test(c);
 
 /**
- * Política de clave AL CAMBIAR en Silogtran (la que exige su pantalla de
- * "Actualizar contraseña" al entrar por primera vez): mínimo 10 caracteres,
- * mayúscula + minúscula + dígito + al menos un símbolo (no alfanumérico).
- *
- * Es ESTRICTAMENTE más fuerte que `claveValida`: las claves que pasan la
- * create no pasan la change (les falta el símbolo). Si se envía una clave
- * sin símbolo al cambiar, Silogtran responde "grabado con éxito" pero
- * silenciosamente DEJA la clave anterior intacta, así que hay que validar
- * del lado del HUB antes de grabar.
+ * Genera una clave aleatoria que cumple `claveValida`: 8 caracteres
+ * alfanuméricos, garantizando una mayúscula, una minúscula y un dígito.
+ * Sin símbolos (Silogtran los rechaza en el admin).
  */
-export const claveValidaCambio = (c: string) =>
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{10,}$/.test(c);
-
-/**
- * Genera una clave aleatoria que cumple `claveValidaCambio`: 12 caracteres,
- * garantizando una mayúscula, una minúscula, un dígito y un símbolo.
- * Para el servidor usa crypto.getRandomValues; en navegador también existe.
- */
-export function generarClaveAleatoria(longitud = 12): string {
+export function generarClaveAleatoria(longitud = 8): string {
   const minus = "abcdefghijkmnpqrstuvwxyz"; // sin l/o para evitar confusión
   const mayus = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // sin I/O
   const digitos = "23456789"; // sin 0/1
-  const simbolos = "*.#$@!?-_+";
-  const todos = minus + mayus + digitos + simbolos;
-  const bytes = new Uint8Array(Math.max(longitud, 10));
+  const todos = minus + mayus + digitos;
+  const bytes = new Uint8Array(Math.max(longitud, 6));
   crypto.getRandomValues(bytes);
   const pick = (alfabeto: string, i: number) =>
     alfabeto[bytes[i] % alfabeto.length];
-  // Fijo las primeras 4 posiciones para garantizar cada categoría
-  const partes = [
-    pick(minus, 0),
-    pick(mayus, 1),
-    pick(digitos, 2),
-    pick(simbolos, 3),
-  ];
-  for (let i = 4; i < longitud; i++) partes.push(pick(todos, i));
-  // Shuffle Fisher-Yates para que las categorías no estén siempre al inicio
+  // Fijo las primeras 3 posiciones para garantizar cada categoría
+  const partes = [pick(minus, 0), pick(mayus, 1), pick(digitos, 2)];
+  for (let i = 3; i < longitud; i++) partes.push(pick(todos, i));
+  // Shuffle Fisher-Yates para no exponer las categorías al inicio
   const extra = new Uint8Array(longitud);
   crypto.getRandomValues(extra);
   for (let i = partes.length - 1; i > 0; i--) {
@@ -54,9 +41,7 @@ export function generarClaveAleatoria(longitud = 12): string {
     [partes[i], partes[j]] = [partes[j], partes[i]];
   }
   const clave = partes.join("");
-  // Garantía: si por mala suerte del shuffle quedó inválida (imposible por
-  // construcción, pero por si acaso), reintenta
-  return claveValidaCambio(clave) ? clave : generarClaveAleatoria(longitud);
+  return claveValida(clave) ? clave : generarClaveAleatoria(longitud);
 }
 
 /** Lo que se va a grabar en Silogtran para un conductor (o por qué no se puede). */
