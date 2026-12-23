@@ -15,6 +15,7 @@ import {
   candidatosLogin,
   celularValido,
   claveValida,
+  claveValidaCambio,
   leerSugerencias,
   loginOcupado,
   loginValido,
@@ -91,9 +92,18 @@ assert.equal(claveValida("abcdef1"), false, "sin mayúscula");
 assert.equal(
   claveValida("Prueba2027*"),
   false,
-  "Silogtran no acepta símbolos en la clave",
+  "Silogtran no acepta símbolos AL CREAR",
 );
 assert.equal(claveValida("Prueba2027"), true);
+// Política de cambio: estrictamente más fuerte (10 + símbolo)
+assert.equal(
+  claveValidaCambio("Prueba2027"),
+  false,
+  "La clave de creación no sirve para cambiar (falta símbolo)",
+);
+assert.equal(claveValidaCambio("Prueba2027*"), true);
+assert.equal(claveValidaCambio("Abc1*xyzw"), false, "menos de 10 caracteres");
+assert.equal(claveValidaCambio("abcdefg123*"), false, "sin mayúscula");
 
 // ─── Respuestas AJAX de PRADO ────────────────────────────────────────────────
 const accion = (texto: string) =>

@@ -11,6 +11,7 @@ import {
   candidatosLogin,
   celularValido,
   claveValida,
+  claveValidaCambio,
   codigoUsuarioRespuesta,
   leerSugerencias,
   loginOcupado,
@@ -447,14 +448,26 @@ export async function cambiarClave(
   documento: string,
   claveNueva?: string,
 ): Promise<{ resultado: ResultadoCambioClave; tercero?: string }> {
-  const clave = claveNueva || process.env.SILOG_CLAVE_USUARIO_NUEVO || "";
-  if (!claveValida(clave))
+  // Default: SILOG_CLAVE_USUARIO_CAMBIO si está configurada; si no, la clave
+  // de creación + "*" (porque la pantalla de cambio exige 10 chars + símbolo
+  // y la de creación lo prohibe, así que la del create nunca sirve para el
+  // change). Si el usuario pasó `claveNueva` se usa esa.
+  const defaultCreacion = process.env.SILOG_CLAVE_USUARIO_NUEVO || "";
+  const defaultCambio =
+    process.env.SILOG_CLAVE_USUARIO_CAMBIO ||
+    (defaultCreacion ? `${defaultCreacion}*` : "");
+  const clave = claveNueva || defaultCambio;
+
+  // Políticas DIFERENTES para create y change: la de change es más estricta
+  // (10 chars + símbolo). Si no se cumple, Silogtran dice "grabado" pero
+  // silenciosamente ignora el cambio, así que validamos antes.
+  if (!claveValidaCambio(clave))
     return {
       resultado: {
         estado: "error",
         mensaje: claveNueva
-          ? "La clave no cumple la política de Silogtran: mínimo 6 caracteres, con número, mayúscula y minúscula, y solo letras y números."
-          : "La clave por defecto (SILOG_CLAVE_USUARIO_NUEVO) no está configurada o no cumple la política de Silogtran.",
+          ? "La clave no cumple la política de cambio de Silogtran: mínimo 10 caracteres, con mayúscula, minúscula, número y al menos un símbolo (ej.: *, ., #)."
+          : "La clave por defecto para cambio (SILOG_CLAVE_USUARIO_CAMBIO) no está configurada o no cumple la política: debe tener mínimo 10 caracteres, mayúscula, minúscula, número y un símbolo.",
       },
     };
 

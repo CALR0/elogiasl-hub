@@ -169,9 +169,16 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   select: el JS (`CParejaListBox`) deja en `…_hiddenA`/`…_hiddenB` `valor:undefined_TEXTO` separados
   por `;`, y eso es lo que se envía. El "motivo de la actualización" (`evento_justificacion_edicion`)
   solo existe al editar un usuario; se envía "Creacion usuario" y en uno nuevo PRADO lo ignora.
-- La clave debe cumplir el validador de Silogtran `^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[a-zA-Z\d]{6,}$`
-  (solo letras y números). Con un símbolo (p. ej. `*`) Silogtran responde solo "El registro NO ha
-  sido guardado!" (así falló la primera prueba real, 2026-11-28); `claveValida` lo frena antes.
+- **Dos políticas de clave distintas** (Silogtran):
+  - **AL CREAR** (`claveValida`): mínimo 6, mayús + minús + dígito, SOLO alfanumérico. Con un
+    símbolo (`*`, `.`…) Silogtran responde "El registro NO ha sido guardado!" sin decir por qué.
+  - **AL CAMBIAR** (`claveValidaCambio`): mínimo 10, mayús + minús + dígito, **mínimo un símbolo**.
+    Si se envía una clave sin símbolo al cambiar, Silogtran responde "grabado con éxito" pero
+    silenciosamente **deja la clave anterior intacta** (descubierto el 2026-12-23: una reset a la
+    clave de creación "Elogia2027" no tomaba efecto). El HUB valida antes para no caer en esto.
+  - Son políticas estrictamente contradictorias: la de create no sirve para change y viceversa.
+  - Default del create: `SILOG_CLAVE_USUARIO_NUEVO` (ej. `Elogia2027`).
+  - Default del change: `SILOG_CLAVE_USUARIO_CAMBIO` si está; si no, `SILOG_CLAVE_USUARIO_NUEVO + "*"`.
 - **Celular:** si el `Celular1` de Silogtran no tiene 10 dígitos (o está vacío), la pantalla pide
   escribirlo y ese se usa para "Usuario celular" (no se modifica la ficha del tercero).
 - **Usuario existente:** si `Basicos.Usuario.Buscar` por tercero trae un usuario, la consulta se

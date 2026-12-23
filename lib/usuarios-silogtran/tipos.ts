@@ -2,13 +2,26 @@
 export const loginValido = (l: string) => /^[a-z][a-z0-9]{2,19}$/.test(l);
 
 /**
- * Política de clave de Silogtran, la misma expresión de su validador
- * (validador_clave): mínimo 6, con número, mayúscula y minúscula, y SOLO
- * letras y números. Un símbolo (*, ., #…) hace que Silogtran responda
- * "El registro NO ha sido guardado!" sin decir por qué.
+ * Política de clave de Silogtran AL CREAR: mínimo 6, con número, mayúscula y
+ * minúscula, y SOLO letras y números. Un símbolo (*, ., #…) hace que
+ * Silogtran responda "El registro NO ha sido guardado!" sin decir por qué.
  */
 export const claveValida = (c: string) =>
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])[a-zA-Z\d]{6,}$/.test(c);
+
+/**
+ * Política de clave AL CAMBIAR en Silogtran (la que exige su pantalla de
+ * "Actualizar contraseña" al entrar por primera vez): mínimo 10 caracteres,
+ * mayúscula + minúscula + dígito + al menos un símbolo (no alfanumérico).
+ *
+ * Es ESTRICTAMENTE más fuerte que `claveValida`: las claves que pasan la
+ * create no pasan la change (les falta el símbolo). Si se envía una clave
+ * sin símbolo al cambiar, Silogtran responde "grabado con éxito" pero
+ * silenciosamente DEJA la clave anterior intacta, así que hay que validar
+ * del lado del HUB antes de grabar.
+ */
+export const claveValidaCambio = (c: string) =>
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{10,}$/.test(c);
 
 /** Lo que se va a grabar en Silogtran para un conductor (o por qué no se puede). */
 export interface VistaConductor {

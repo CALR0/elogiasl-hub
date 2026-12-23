@@ -124,3 +124,27 @@ export async function requirePermiso(clave: string): Promise<UsuarioActual> {
   }
   return usuario;
 }
+
+/**
+ * Exige sesión Y rol superadministrador. Para utilidades sensibles que no
+ * están atadas a una funcionalidad del árbol de módulos (p. ej. tareas
+ * temporales de mantenimiento). Si no es superadmin, registra el denegado
+ * y muestra la 403.
+ */
+export async function requireSuperadmin(
+  clave: string,
+): Promise<UsuarioActual> {
+  const usuario = await requireUsuario();
+  if (!usuario.rol.esSuperadmin) {
+    await registrarAuditoria({
+      actorId: usuario.id,
+      actorEmail: usuario.email,
+      modulo: clave,
+      accion: "acceso.denegado",
+      resultado: "denegado",
+      detalle: { motivo: "requiere superadministrador" },
+    });
+    forbidden();
+  }
+  return usuario;
+}

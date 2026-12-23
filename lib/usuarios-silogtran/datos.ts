@@ -108,7 +108,7 @@ export function candidatosLogin(t: {
 
 export { loginValido } from "./tipos.ts";
 
-export { claveValida } from "./tipos.ts";
+export { claveValida, claveValidaCambio } from "./tipos.ts";
 
 /** Textos que una respuesta AJAX de PRADO pone en la página (Element.update). */
 export function textosCallback(respuesta: string): string[] {

@@ -14,14 +14,23 @@ export const maxDuration = 60;
 
 const MODULO = "basicos.usuario.crear-usuario-silogtran";
 
+/** Utilidad solo para superadministradores. */
+function soloSuperadmin(usuario: { rol: { esSuperadmin: boolean } }) {
+  return usuario.rol.esSuperadmin
+    ? null
+    : json({ error: "Solicitud no permitida." }, 403);
+}
+
 /**
- * Utilidad temporal para pasar a TRAFICO los usuarios de conductor que el HUB
- * creó con SOLO CONSULTA. GET lista candidatos (desde audit_logs); POST
- * procesa un lote (los que vinieron en el body).
+ * Utilidad temporal (SOLO superadmin) para pasar a TRAFICO los usuarios de
+ * conductor que el HUB creó con SOLO CONSULTA. GET lista candidatos (desde
+ * audit_logs); POST procesa un lote (los que vinieron en el body).
  */
 export async function GET(req: Request) {
   const usuario = await autorizar(req, MODULO, "Crear usuario Silogtran");
   if (usuario instanceof Response) return usuario;
+  const bloqueado = soloSuperadmin(usuario);
+  if (bloqueado) return bloqueado;
   try {
     const candidatos = await listarCandidatos();
     return json({ candidatos });
@@ -37,6 +46,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const usuario = await autorizar(req, MODULO, "Crear usuario Silogtran");
   if (usuario instanceof Response) return usuario;
+  const bloqueado = soloSuperadmin(usuario);
+  if (bloqueado) return bloqueado;
   const cuerpo = await cuerpoJson(req);
   const candidatos = cuerpo?.candidatos as CandidatoAreaTrafico[] | undefined;
   if (!Array.isArray(candidatos) || !candidatos.length)

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Encabezado } from "@/components/plataforma/encabezado";
-import { requirePermiso } from "@/lib/auth";
+import { requireSuperadmin } from "@/lib/auth";
 import { ActualizarAreaTrafico } from "./actualizar-area-trafico";
 
 export const metadata: Metadata = {
@@ -8,12 +8,12 @@ export const metadata: Metadata = {
 };
 
 /**
- * Utilidad temporal: lista los conductores creados desde el HUB con área
- * SOLO CONSULTA y los pasa a TRAFICO. Hereda el permiso del módulo padre.
- * Se puede borrar esta carpeta cuando ya no haya candidatos.
+ * Utilidad temporal SOLO para superadmin: lista los conductores creados
+ * desde el HUB con área SOLO CONSULTA y los pasa a TRAFICO. Los coordinadores
+ * no la ven. Se puede borrar esta carpeta cuando ya no haya candidatos.
  */
 export default async function ActualizarAreaTraficoPage() {
-  await requirePermiso("basicos.usuario.crear-usuario-silogtran");
+  await requireSuperadmin("basicos.usuario.crear-usuario-silogtran");
   return (
     <div className="space-y-6">
       <Encabezado
