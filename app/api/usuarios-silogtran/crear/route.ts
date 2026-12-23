@@ -74,7 +74,7 @@ export async function POST(req: Request) {
           ciudad: vista.ciudad?.texto ?? null,
           ciudad_por_defecto: vista.ciudad?.porDefecto ?? null,
           celular: vista.celular,
-          area: "SOLO CONSULTA",
+          area: "TRAFICO",
           centro_caja: "PRINCIPAL",
           centro_costo: "PRINCIPAL",
           grupo: "CONDUCTOR",

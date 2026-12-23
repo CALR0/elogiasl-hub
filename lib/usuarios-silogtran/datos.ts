@@ -12,8 +12,12 @@ export const VALORES_USUARIO = {
   /** Ciudad cuando la del conductor no se encuentra en Silogtran. */
   ciudadPorDefecto: "SANTA MARTA",
   centroCaja: "PRINCIPAL",
-  /** Área "SOLO CONSULTA" (value del select area_codigo). */
-  areaSoloConsulta: "0",
+  /**
+   * Área "TRAFICO" (value del select area_codigo). Permite que los
+   * conductores vean el botón "Grabar" al hacer el checklist en Silogtran;
+   * antes era "SOLO CONSULTA" (value "0") pero no permitía el grabado.
+   */
+  areaTrafico: "2",
   centroCosto: "PRINCIPAL",
   grupo: "CONDUCTOR",
   motivo: "Creacion usuario",
@@ -202,7 +206,7 @@ export function camposUsuario(d: DatosUsuario): Record<string, string> {
     [m("ciudad_codigo$IDHidden")]: d.ciudad.codigo,
     [m("cencos_codigo")]: d.centroCaja.texto,
     [m("cencos_codigo$IDHidden")]: d.centroCaja.codigo,
-    [m("area_codigo")]: VALORES_USUARIO.areaSoloConsulta,
+    [m("area_codigo")]: VALORES_USUARIO.areaTrafico,
     [m("tercero_codigo")]: d.tercero.texto,
     [m("tercero_codigo$IDHidden")]: d.tercero.codigo,
     [m("usuario_ingresocertificado")]: "NO",

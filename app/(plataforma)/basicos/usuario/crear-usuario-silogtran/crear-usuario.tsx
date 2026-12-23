@@ -39,7 +39,7 @@ const CABECERAS = { "content-type": "application/json", "x-portal": "1" };
 const FIJOS: [string, string][] = [
   ["Clave", "La clave por defecto"],
   ["Centro caja", "PRINCIPAL"],
-  ["Área", "SOLO CONSULTA"],
+  ["Área", "TRAFICO"],
   ["Ingreso certificado", "NO"],
   ["Restricción horario", "NO"],
   ["Centros de costo asignados", "PRINCIPAL"],

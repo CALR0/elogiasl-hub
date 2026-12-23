@@ -161,7 +161,9 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   Valores: login = inicial del nombre + primer apellido sin tildes ni Ñ (`jramirez`; si existe,
   + inicial del 2.º apellido, + inicial del 2.º nombre, o un número; editable en pantalla), nombre
   completo, clave `SILOG_CLAVE_USUARIO_NUEVO`, ciudad del conductor (Santa Marta si Silogtran no la
-  encuentra), centro caja PRINCIPAL, área SOLO CONSULTA (`area_codigo=0`), tercero (`IDHidden` =
+  encuentra), centro caja PRINCIPAL, área TRAFICO (`area_codigo=2`, cambiado desde SOLO CONSULTA
+  el 2026-12-23 para que a los conductores les aparezca el botón "Grabar" en el checklist de
+  Silogtran; los ya creados con SOLO CONSULTA siguen como estaban, solo los nuevos cambian), tercero (`IDHidden` =
   código interno), ingreso certificado NO, restricción horario NO, usuario celular = Celular1 (10
   dígitos), centro de costo PRINCIPAL y grupo CONDUCTOR. Las listas dobles ("Pasa >") no envían el
   select: el JS (`CParejaListBox`) deja en `…_hiddenA`/`…_hiddenB` `valor:undefined_TEXTO` separados

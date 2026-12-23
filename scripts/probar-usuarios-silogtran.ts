@@ -142,7 +142,7 @@ const campos = camposUsuario({
   grupos: grupos!,
 });
 assert.equal(campos[m("usuario_clave")], campos[m("usuario_confirma_clave")]);
-assert.equal(campos[m("area_codigo")], "0", "SOLO CONSULTA");
+assert.equal(campos[m("area_codigo")], "2", "TRAFICO");
 assert.equal(campos[m("usuario_ingresocertificado")], "NO");
 assert.equal(campos[m("usuario_restriccionhorario")], "NO");
 assert.equal(campos[m("tercero_codigo$IDHidden")], "7395");
