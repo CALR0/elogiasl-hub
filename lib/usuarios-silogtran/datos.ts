@@ -352,6 +352,14 @@ export function asignacionesUsuario(html: string) {
   };
 }
 
-/** Silogtran rechazó el grabado (un campo obligatorio vacío, clave fuera de política…). */
+/**
+ * Silogtran rechazó el grabado. Dos variantes del mismo mensaje conviven
+ * en el portal y hay que cubrir ambas:
+ *  - "El registro NO ha sido guardado!" (con el, exclamación)
+ *  - "Registro NO ha sido Guardado." (sin el, mayúsculas distintas, punto)
+ * Además, "La Nueva Clave ha sido utilizada Antes" implica rechazo por
+ * historial aunque la variante genérica no aparezca.
+ */
 export const grabadoRechazado = (html: string) =>
-  /el registro no ha sido guardado/i.test(html);
+  /\b(el\s+)?registro\s+no\s+ha\s+sido\s+guardad[oa]/i.test(html) ||
+  /clave[^.!]{0,80}utilizada\s+antes/i.test(html);

@@ -11,12 +11,12 @@ import {
   asignacionesUsuario,
   camposCambioClave,
   camposUsuario,
-  grabadoRechazado,
   candidatosLogin,
   celularValido,
   claveReutilizada,
   claveValida,
   generarClaveAleatoria,
+  grabadoRechazado,
   mensajesRespuesta,
   leerSugerencias,
   loginOcupado,
@@ -131,6 +131,27 @@ assert.equal(
   claveReutilizada(mensajesRespuesta(htmlRechazoGenerico)),
   false,
   "no marca como reutilizada cuando no hay motivo específico",
+);
+
+// grabadoRechazado: ambas variantes del mensaje conviven en Silogtran
+assert.equal(
+  grabadoRechazado("El registro NO ha sido guardado!"),
+  true,
+  "variante con el prefijo",
+);
+assert.equal(
+  grabadoRechazado("Registro NO ha sido Guardado."),
+  true,
+  "variante sin prefijo y con punto",
+);
+assert.equal(
+  grabadoRechazado("La Nueva Clave ha sido utilizada Antes"),
+  true,
+  "mensaje de historial implica rechazo",
+);
+assert.equal(
+  grabadoRechazado("Registro guardado con éxito"),
+  false,
 );
 
 // ─── Respuestas AJAX de PRADO ────────────────────────────────────────────────
