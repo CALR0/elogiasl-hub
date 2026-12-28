@@ -14,6 +14,9 @@ const PUBLIC_PATHS = [
   // Registro público del conductor (crea su usuario de Silogtran con su documento)
   "/registro-conductor",
   "/api/publico",
+  // Token WAF para CADI: público a propósito (CADI lo pega y hace su login por
+  // cURL). Se puede cerrar con la env SILOG_WAF_SECRET (?k=... en el route).
+  "/api/silogtran/waf",
 ];
 
 /**
