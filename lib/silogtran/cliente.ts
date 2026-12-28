@@ -157,6 +157,17 @@ export class Silogtran {
     return [...this.jar].filter(([k]) => k.toLowerCase().startsWith("aws-waf"));
   }
 
+  /**
+   * Asegura un token WAF vigente y lo devuelve. Pide la página de login (la
+   * única que el firewall reta): si el token guardado sirve, responde 200 y se
+   * reutiliza; si venció, request() abre el navegador y lo renueva. Lo usa CADI
+   * para entrar a Silogtran por cURL, pegando este token, sin navegador propio.
+   */
+  async tokenWaf(): Promise<Cookies> {
+    await this.html("index.php?page=LoginPage");
+    return this.cookiesWaf();
+  }
+
   private guardarCookies(res: Response) {
     for (const c of res.headers.getSetCookie?.() ?? []) {
       const [par, ...attrs] = c.split(";");
