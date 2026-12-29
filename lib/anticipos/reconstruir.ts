@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import * as cheerio from "cheerio";
+import type { Silogtran } from "@/lib/silogtran/cliente.ts";
 import { conSilogtran, type Actor } from "@/lib/silogtran/sesion-servicio.ts";
 import { simulaCreacion } from "./aws.ts";
 import { parsearPayloads } from "./parser.ts";
@@ -10,10 +11,13 @@ import { createAdminClient } from "@/lib/supabase/admin.ts";
 /*
  * Reconstruccion de anticipos cuando el Log de la Interfaz de Silogtran vino
  * vacio (la interfaz que genera el JSON nunca corrio, por una intermitencia).
- * Los campos reales del payload se sacan de la pantalla del consolidado
- * (Financiero.Transferencia.Home_111 → fila ItemsTercero con tercero_documento,
- * ComegrCodigo, valor, reptra_numerodocumento y tipocomprobante). Validado
- * contra 12 payloads reales de Silogtran (2026-12-21).
+ * De la pantalla del consolidado (Financiero.Transferencia.Home_111 → fila
+ * ItemsTercero) salen Xblnr, valor, Zplanilla, fecha y el beneficiario de la
+ * transferencia. Pero el Lifnr de SAP NO es el beneficiario: es el POSEEDOR
+ * del manifiesto (se consulta en Despacho.Manifiesto_003.Home_111 →
+ * tercero_codigo_poseedor → ficha del tercero → tercero_documento). Esto se
+ * descubrio con el caso 0101231848 (SAP rechazo con "El acreedor ... no
+ * existe" porque le mandamos la cedula del conductor en vez del poseedor).
  */
 
 // Constantes del payload AnticipoContabSet.create (verificadas en 12 payloads
@@ -47,10 +51,16 @@ export interface AnticipoReconstruible {
   valorTexto: string;
   /** Monto normalizado para SAP, p. ej. "374000". */
   wrbtr: string;
-  /** Documento del beneficiario (va a Lifnr). */
+  /** Documento del POSEEDOR del manifiesto (va a Lifnr; SAP lo requiere asi). */
   documento: string;
-  /** Nombre del beneficiario (para que el usuario verifique). */
+  /** Nombre del POSEEDOR del manifiesto (para que el usuario verifique). */
   nombre: string;
+  /**
+   * Beneficiario de la transferencia (quien recibio el pago en el banco).
+   * Puede ser distinto del poseedor (conductor, propietario externo…); se
+   * muestra solo como contexto, NO va al payload de SAP.
+   */
+  beneficiario: { documento: string; nombre: string } | null;
   /** Tipo de comprobante: "ANTICIPO", "SEGUNDO ANTICIPO", etc. */
   tipoComprobante: string;
   /** Fecha + hora que va a Budat (ISO sin zona). */
@@ -59,6 +69,16 @@ export interface AnticipoReconstruible {
   yaReconstruido: boolean;
   /** True si el Log de la Interfaz ahora si lo tiene (Silogtran se recupero). */
   enLogInterfaz: boolean;
+  /**
+   * True si existe una reconstruccion previa (con la logica vieja, Lifnr =
+   * beneficiario) que SAP posiblemente rechazo. Ahora se puede reenviar con
+   * el poseedor correcto. Solo informativo.
+   */
+  reintentoDeLifnrErrado?: {
+    lifnrAnterior: string;
+    estadoAnterior: string;
+    creadoEn: string;
+  };
   /** Estado previo si yaReconstruido (del registro en la tabla). */
   reconstruidoPrevio?: {
     id: string;
@@ -165,17 +185,16 @@ function hoyISO() {
 }
 
 /**
- * Lee el manifiesto en Silogtran y devuelve los codigos de consolidado
- * asociados (uno por cada transferencia visible). Robusto: no depende de los
- * eventos (que pueden faltar si la migracion fallo).
+ * Lee el manifiesto. Devuelve los consolidados asociados (uno por cada
+ * transferencia visible), la hora exacta del Budat y el codigo del poseedor
+ * (quien va como Lifnr al payload de SAP).
  */
-async function consolidadosDelManifiesto(
-  actor: Actor,
-  manifiesto: string,
-): Promise<{ consolidados: string[]; horaGeneracion: string | null }> {
-  const html = await conSilogtran(actor, (cli) =>
-    cli.paginaManifiesto(manifiesto),
-  );
+function parsearManifiesto(html: string): {
+  consolidados: string[];
+  horaGeneracion: string | null;
+  codigoPoseedor: string | null;
+  nombrePoseedor: string | null;
+} {
   const $ = cheerio.load(html);
   const consolidados = new Set<string>();
   $("a[href]").each((_, a) => {
@@ -183,7 +202,6 @@ async function consolidadosDelManifiesto(
     const m = href.match(/[?&]contra_codigo=(\d+)/);
     if (m) consolidados.add(m[1]);
   });
-  // Hora de "GENERACION DEL MANIFIESTO" (es el Budat exacto segun validacion)
   let horaGeneracion: string | null = null;
   $("table tr").each((_, tr) => {
     const celdas = $(tr)
@@ -196,7 +214,85 @@ async function consolidadosDelManifiesto(
     )
       horaGeneracion = celdas[3];
   });
-  return { consolidados: [...consolidados], horaGeneracion };
+  const codigoPoseedor =
+    $('[name="ctl0$MainModule$tercero_codigo_poseedor"]')
+      .attr("value")
+      ?.trim() || null;
+  const nombrePoseedor =
+    $('[name="ctl0$MainModule$poseedor_nombre"]').attr("value")?.trim() ||
+    $('[name="ctl0$MainModule$propietario_nombre"]').attr("value")?.trim() ||
+    null;
+  return {
+    consolidados: [...consolidados],
+    horaGeneracion,
+    codigoPoseedor,
+    nombrePoseedor,
+  };
+}
+
+/** Documento y nombre de un tercero a partir de su ficha (Maestros.Tercero.Home_111). */
+function parsearFichaTercero(html: string): {
+  documento: string;
+  nombre: string;
+} {
+  const $ = cheerio.load(html);
+  const v = (n: string) =>
+    ($(`[name="ctl0$MainModule$${n}"]`).attr("value") || "").trim();
+  const documento = v("tercero_documento");
+  const nombre = [
+    v("tercero_nombre1"),
+    v("tercero_nombre2"),
+    v("tercero_apellido1"),
+    v("tercero_apellido2"),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { documento, nombre };
+}
+
+interface Poseedor {
+  codigo: string;
+  documento: string;
+  nombre: string;
+}
+
+/**
+ * Resuelve el poseedor del manifiesto (quien va como Lifnr a SAP). Usa cache
+ * para que un mismo manifiesto no se lea mas de una vez. Devuelve null solo
+ * si el manifiesto no tiene poseedor (raro) o si falla la ficha del tercero.
+ */
+async function obtenerPoseedor(
+  cli: Silogtran,
+  manifiesto: string,
+  cache: Map<string, Poseedor | null>,
+): Promise<Poseedor | null> {
+  if (cache.has(manifiesto)) return cache.get(manifiesto) ?? null;
+  try {
+    const html = await cli.paginaManifiesto(manifiesto);
+    const m = parsearManifiesto(html);
+    if (!m.codigoPoseedor || !/^\d+$/.test(m.codigoPoseedor)) {
+      cache.set(manifiesto, null);
+      return null;
+    }
+    const ficha = await cli.detalleTercero(m.codigoPoseedor);
+    const t = parsearFichaTercero(ficha);
+    if (!t.documento) {
+      cache.set(manifiesto, null);
+      return null;
+    }
+    const info: Poseedor = {
+      codigo: m.codigoPoseedor,
+      documento: t.documento,
+      nombre: t.nombre || m.nombrePoseedor || "",
+    };
+    cache.set(manifiesto, info);
+    return info;
+  } catch {
+    cache.set(manifiesto, null);
+    return null;
+  }
 }
 
 /**
@@ -213,69 +309,107 @@ export async function previsualizarReconstruccion(
   candidatos: AnticipoReconstruible[];
   mensaje?: string;
 }> {
-  // Consulto el Log de la Interfaz: cada AnticipoContabSet.create tiene su
-  // propio (Zplanilla, Xblnr, Lifnr). Lo uso para marcar por transferencia,
-  // NO para cortar la planilla entera: un manifiesto puede tener un anticipo
-  // ya migrado y un sobreanticipo que nunca llego al Log.
-  const htmlLog = await conSilogtran(actor, (cli) =>
-    cli.buscarLogInterfaz(tipo, valor),
-  );
-  const payloadsEnLog = parsearPayloads(htmlLog, tipo, valor);
-  const clavesEnLog = new Set<string>();
-  for (const p of payloadsEnLog) {
-    const d = (p.payload.data ?? {}) as {
-      Zplanilla?: string;
-      Xblnr?: string;
-      Lifnr?: string;
-    };
-    if (d.Zplanilla && d.Xblnr && d.Lifnr)
-      clavesEnLog.add(
-        `${normalizarPlanilla(d.Zplanilla)}|${d.Xblnr}|${d.Lifnr}`,
-      );
-  }
-
-  const candidatos: AnticipoReconstruible[] = [];
-  const planilla = tipo === "planilla" ? normalizarPlanilla(valor) : null;
-
-  if (tipo === "consolidado") {
-    const html = await conSilogtran(actor, (cli) =>
-      cli.paginaConsolidado(valor),
-    );
-    const cons = parsearConsolidado(html);
-    for (const f of cons.filas)
-      candidatos.push(
-        armarCandidato(f, valor, armarBudat(cons.fechaDispersion, cons.horaGeneracion)),
-      );
-  } else if (planilla) {
-    const { consolidados, horaGeneracion } = await consolidadosDelManifiesto(
-      actor,
-      planilla,
-    );
-    if (!consolidados.length)
-      return {
-        candidatos: [],
-        mensaje:
-          "El manifiesto no tiene transferencias asociadas en Silogtran. Nada que reconstruir.",
+  // Todo el flujo bajo un solo conSilogtran: comparte sesion y cache entre
+  // consolidado(s), manifiesto(s) y fichas de poseedores.
+  const { candidatos, mensaje } = await conSilogtran(actor, async (cli) => {
+    // 1. Log de la Interfaz: marca por transferencia, no por planilla entera.
+    const htmlLog = await cli.buscarLogInterfaz(tipo, valor);
+    const payloadsEnLog = parsearPayloads(htmlLog, tipo, valor);
+    const clavesEnLog = new Set<string>();
+    for (const p of payloadsEnLog) {
+      const d = (p.payload.data ?? {}) as {
+        Zplanilla?: string;
+        Xblnr?: string;
+        Lifnr?: string;
       };
-    for (const cc of consolidados) {
-      const html = await conSilogtran(actor, (cli) =>
-        cli.paginaConsolidado(cc),
-      );
-      const cons = parsearConsolidado(html);
-      for (const f of cons.filas) {
-        if (normalizarPlanilla(f.planilla) !== planilla) continue;
-        candidatos.push(
-          armarCandidato(f, cc, armarBudat(cons.fechaDispersion, horaGeneracion)),
+      if (d.Zplanilla && d.Xblnr && d.Lifnr)
+        clavesEnLog.add(
+          `${normalizarPlanilla(d.Zplanilla)}|${d.Xblnr}|${d.Lifnr}`,
         );
+    }
+
+    const brutos: Array<{
+      fila: FilaConsolidado;
+      consolidado: string;
+      budatFecha: string | null;
+      budatHora: string | null;
+    }> = [];
+
+    const poseedorCache = new Map<string, Poseedor | null>();
+    const planilla = tipo === "planilla" ? normalizarPlanilla(valor) : null;
+
+    if (tipo === "consolidado") {
+      const html = await cli.paginaConsolidado(valor);
+      const cons = parsearConsolidado(html);
+      for (const f of cons.filas)
+        brutos.push({
+          fila: f,
+          consolidado: valor,
+          budatFecha: cons.fechaDispersion,
+          budatHora: cons.horaGeneracion,
+        });
+    } else if (planilla) {
+      // Leo el manifiesto UNA vez: me da los consolidados y precargo el
+      // poseedor (que vale para todas las filas que apunten a esta planilla).
+      const htmlMan = await cli.paginaManifiesto(planilla);
+      const info = parsearManifiesto(htmlMan);
+      if (!info.consolidados.length)
+        return {
+          candidatos: [],
+          mensaje:
+            "El manifiesto no tiene transferencias asociadas en Silogtran. Nada que reconstruir.",
+        };
+      // Resuelvo el poseedor de este manifiesto y lo cacheo
+      if (info.codigoPoseedor && /^\d+$/.test(info.codigoPoseedor)) {
+        try {
+          const ficha = await cli.detalleTercero(info.codigoPoseedor);
+          const t = parsearFichaTercero(ficha);
+          if (t.documento)
+            poseedorCache.set(planilla, {
+              codigo: info.codigoPoseedor,
+              documento: t.documento,
+              nombre: t.nombre || info.nombrePoseedor || "",
+            });
+        } catch {
+          // Si falla la ficha del tercero, dejamos el cache sin entrada y
+          // obtenerPoseedor lo intentara de nuevo mas abajo.
+        }
+      }
+      for (const cc of info.consolidados) {
+        const html = await cli.paginaConsolidado(cc);
+        const cons = parsearConsolidado(html);
+        for (const f of cons.filas) {
+          if (normalizarPlanilla(f.planilla) !== planilla) continue;
+          brutos.push({
+            fila: f,
+            consolidado: cc,
+            budatFecha: cons.fechaDispersion,
+            budatHora: info.horaGeneracion,
+          });
+        }
       }
     }
-  }
 
-  // Marco los que ya estan en el Log: estos NO se reconstruyen (usar Migrar).
-  for (const c of candidatos) {
-    const k = `${c.planilla}|${c.comprobanteEgreso}|${c.documento}`;
-    if (clavesEnLog.has(k)) c.enLogInterfaz = true;
-  }
+    // 2. Para cada fila, resolver el poseedor de SU manifiesto (necesario
+    // sobre todo en busqueda por consolidado, que agrupa varios manifiestos).
+    const candidatos: AnticipoReconstruible[] = [];
+    for (const b of brutos) {
+      const planillaFila = normalizarPlanilla(b.fila.planilla);
+      const poseedor = await obtenerPoseedor(cli, planillaFila, poseedorCache);
+      candidatos.push(
+        armarCandidato(b.fila, b.consolidado, b.budatFecha, b.budatHora, poseedor),
+      );
+    }
+
+    // 3. Marca los que ya estan en el Log (van por la pestana Migrar).
+    for (const c of candidatos) {
+      const k = `${c.planilla}|${c.comprobanteEgreso}|${c.documento}`;
+      if (clavesEnLog.has(k)) c.enLogInterfaz = true;
+    }
+    return { candidatos };
+  });
+  if (mensaje) return { candidatos, mensaje };
+
   await marcarYaReconstruidos(candidatos);
   return { candidatos };
 }
@@ -283,8 +417,17 @@ export async function previsualizarReconstruccion(
 function armarCandidato(
   f: FilaConsolidado,
   consolidado: string,
-  budat: string,
+  budatFecha: string | null,
+  budatHora: string | null,
+  poseedor: Poseedor | null,
 ): AnticipoReconstruible {
+  // Lifnr = documento del POSEEDOR (SAP lo exige asi). El beneficiario de la
+  // transferencia (f.tercero*) va solo como contexto para que el usuario lo
+  // verifique en el preview.
+  const beneficiario =
+    f.tercero_documento && f.tercero
+      ? { documento: f.tercero_documento, nombre: f.tercero }
+      : null;
   return {
     transferencia: f.transferencia,
     consolidado,
@@ -292,21 +435,38 @@ function armarCandidato(
     comprobanteEgreso: f.comprobanteEgreso,
     valorTexto: f.valor,
     wrbtr: normalizarValor(f.valor),
-    documento: f.tercero_documento,
-    nombre: f.tercero,
+    // Si no se pudo resolver el poseedor, cae al beneficiario (comportamiento
+    // anterior) con un aviso en el nombre para que el usuario lo vea.
+    documento: poseedor?.documento || f.tercero_documento,
+    nombre: poseedor
+      ? poseedor.nombre
+      : `${f.tercero} (no se pudo resolver el poseedor; revisa el manifiesto)`,
+    beneficiario:
+      poseedor &&
+      beneficiario &&
+      beneficiario.documento !== poseedor.documento
+        ? beneficiario
+        : null,
     tipoComprobante: f.tipoComprobante,
-    budat,
+    budat: armarBudat(budatFecha, budatHora),
     yaReconstruido: false,
     enLogInterfaz: false,
   };
 }
 
-/** Para cada candidato marca si ya existe una fila en `anticipos_reconstruidos`. */
+/**
+ * Marca el estado de cada candidato contra `anticipos_reconstruidos`:
+ * - yaReconstruido: existe fila con la misma triple (planilla, xblnr, lifnr).
+ * - reintentoDeLifnrErrado: existe fila para (planilla, xblnr) pero con
+ *   LIFNR DISTINTO al poseedor nuevo. Esto pasa con las reconstrucciones
+ *   viejas (antes del 2026-12-29) que mandaban el documento del beneficiario
+ *   de la transferencia en vez del poseedor del manifiesto. Esas casi seguro
+ *   fallaron en SAP ("acreedor no existe"). Ahora se pueden reenviar con el
+ *   Lifnr correcto y la UNIQUE no choca (triple nueva).
+ */
 async function marcarYaReconstruidos(candidatos: AnticipoReconstruible[]) {
   if (!candidatos.length) return;
   const admin = createAdminClient();
-  // Filtro por planilla ∪ xblnr ∪ lifnr. Como la triple no esta indexada,
-  // consultamos por planilla (que si tiene indice) y filtramos en memoria.
   const planillas = [...new Set(candidatos.map((c) => c.planilla))];
   const { data } = await admin
     .from("anticipos_reconstruidos")
@@ -322,19 +482,35 @@ async function marcarYaReconstruidos(candidatos: AnticipoReconstruible[]) {
     creado_en: string;
   }>;
   for (const c of candidatos) {
-    const p = previos.find(
+    // Match exacto por la triple
+    const exacto = previos.find(
       (x) =>
         x.planilla === c.planilla &&
         x.xblnr === c.comprobanteEgreso &&
         x.lifnr === c.documento,
     );
-    if (p) {
+    if (exacto) {
       c.yaReconstruido = true;
       c.reconstruidoPrevio = {
-        id: p.id,
-        estado: p.estado,
-        creadoPor: p.creado_por_email,
-        creadoEn: p.creado_en,
+        id: exacto.id,
+        estado: exacto.estado,
+        creadoPor: exacto.creado_por_email,
+        creadoEn: exacto.creado_en,
+      };
+      continue;
+    }
+    // Match parcial: misma (planilla, xblnr) pero con lifnr distinto. Casi
+    // seguro es la version vieja que usaba el beneficiario como Lifnr.
+    const parcial = previos
+      .filter(
+        (x) => x.planilla === c.planilla && x.xblnr === c.comprobanteEgreso,
+      )
+      .sort((a, b) => a.creado_en.localeCompare(b.creado_en))[0];
+    if (parcial) {
+      c.reintentoDeLifnrErrado = {
+        lifnrAnterior: parcial.lifnr,
+        estadoAnterior: parcial.estado,
+        creadoEn: parcial.creado_en,
       };
     }
   }

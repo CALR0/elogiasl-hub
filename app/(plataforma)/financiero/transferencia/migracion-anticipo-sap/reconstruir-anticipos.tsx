@@ -37,8 +37,12 @@ interface Candidato {
   comprobanteEgreso: string;
   valorTexto: string;
   wrbtr: string;
+  /** Documento del POSEEDOR del manifiesto (el que va como Lifnr a SAP). */
   documento: string;
+  /** Nombre del POSEEDOR del manifiesto. */
   nombre: string;
+  /** Beneficiario de la transferencia (quien recibio en banco); contexto. */
+  beneficiario: { documento: string; nombre: string } | null;
   tipoComprobante: string;
   budat: string;
   yaReconstruido: boolean;
@@ -47,6 +51,11 @@ interface Candidato {
     id: string;
     estado: string;
     creadoPor: string | null;
+    creadoEn: string;
+  };
+  reintentoDeLifnrErrado?: {
+    lifnrAnterior: string;
+    estadoAnterior: string;
     creadoEn: string;
   };
 }
@@ -394,7 +403,7 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
                         />
                       </th>
                       <th scope="col" className="px-3 py-2.5 text-left font-medium">
-                        Beneficiario
+                        Acreedor (va a SAP)
                       </th>
                       <th scope="col" className="px-3 py-2.5 text-left font-medium">
                         Planilla
@@ -444,6 +453,26 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
                             <div className="text-muted-foreground font-mono text-xs">
                               {c.documento}
                             </div>
+                            {c.beneficiario && (
+                              <div className="text-muted-foreground mt-1 text-[11px] leading-tight">
+                                <span className="italic">
+                                  Transferencia la cobró:
+                                </span>{" "}
+                                {c.beneficiario.nombre}{" "}
+                                <span className="font-mono">
+                                  ({c.beneficiario.documento})
+                                </span>
+                              </div>
+                            )}
+                            {c.reintentoDeLifnrErrado && (
+                              <div className="text-construccion mt-1 text-[11px] leading-tight">
+                                ⚠ Reintento: antes se envió con acreedor{" "}
+                                <span className="font-mono">
+                                  {c.reintentoDeLifnrErrado.lifnrAnterior}
+                                </span>{" "}
+                                (SAP lo rechazó: no existe).
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-3 font-mono">{c.planilla}</td>
                           <td className="px-3 py-3 font-mono">{c.consolidado}</td>
@@ -495,7 +524,7 @@ export function ReconstruirAnticipos({ simulado }: { simulado: boolean }) {
                       <thead className="bg-muted/50 text-muted-foreground text-xs">
                         <tr>
                           <th className="px-3 py-2.5 text-left font-medium">
-                            Beneficiario
+                            Acreedor
                           </th>
                           <th className="px-3 py-2.5 text-left font-medium">
                             Planilla

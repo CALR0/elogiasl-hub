@@ -275,7 +275,17 @@ Todo con la cuenta de servicio (`conSilogtran`), por HTTP (postbacks y callbacks
   transferencia marca `enLogInterfaz: true` cuando su triple ya salió en el Log (va por la pestaña
   Migrar) o la deja como candidato real de reconstrucción. **Nunca corta la planilla entera**: un
   manifiesto puede tener un anticipo ya migrado y un sobreanticipo que nunca llegó al Log —
-  ambos aparecen en la tabla con estados distintos. `enviar` llama la RPC
+  ambos aparecen en la tabla con estados distintos. **El `Lifnr` NO es el beneficiario de la
+  transferencia (fila ItemsTercero), es el POSEEDOR del manifiesto**: descubierto el 2026-12-29
+  con 0101231848, SAP rechazó con "El acreedor 1095766676 DA25 no existe" porque se le mandó la
+  cédula del conductor en vez del documento del poseedor EIBER ALBA SERNA. Por eso el flujo abre
+  `Despacho.Manifiesto_003.Home_111`, extrae `tercero_codigo_poseedor` y lee la ficha del tercero
+  para obtener `tercero_documento`; el beneficiario de la fila se conserva como contexto para que
+  el usuario lo vea en el preview pero NO va al payload. Las reconstrucciones viejas que mandaban
+  el beneficiario quedaron con `estado='enviado'` en la tabla pero fallaron en SAP; como la nueva
+  triple (planilla, xblnr, lifnr-poseedor) es distinta a la vieja, la UNIQUE no choca y el
+  candidato aparece como "Listo para enviar" con un aviso "⚠ Reintento: antes se envió con
+  acreedor X (SAP lo rechazó)". `enviar` llama la RPC
   `anticipos_reconstruidos_reservar` (INSERT ON CONFLICT DO NOTHING por `(planilla, xblnr, lifnr)`)
   y solo si gana la carrera envía a AWS; `cerrar` graba estado y respuesta. Las que ya estaban
   reconstruidas se devuelven como `YaMigrado` sin reenviar. Los errores de red (sin respuesta de AWS)
