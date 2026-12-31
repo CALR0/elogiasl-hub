@@ -719,9 +719,9 @@ pantalla.
 - ✅ Login, menú según accesos, inicio, modo claro por defecto (el oscuro solo si el usuario lo
   elige), diseño adaptado a celular, cierre por inactividad.
 - ✅ Configuración › Roles y Usuarios (incluye accesos individuales por usuario).
-- 🆕 Configuración › **Cuenta Silogtran** (2026-12-31): pendiente de aplicar la migración
-  `20261231000000_silogtran_cuenta_servicio` (también recrea la fila borrada de
-  `silogtran_sesion`), dar el acceso en Roles si no es superadministrador y guardar la clave nueva.
+- ✅ Configuración › **Cuenta Silogtran** (2026-12-31): migración
+  `20261231000000_silogtran_cuenta_servicio` aplicada, clave guardada en la plataforma y
+  reconexión verificada en producción. Chromium va empaquetado también para `/configuracion/silogtran`.
 - ✅ Auditoría › Visor de logs (filtros, paginación, detalle, CSV, en vivo).
 - ✅ Maestros › Vehículo › **Generar ficha técnica** (ex FVE-C).
 - 🆕 Básicos › Usuario › **Crear usuario Silogtran** (2026-11-28): en el repositorio, pendiente de
