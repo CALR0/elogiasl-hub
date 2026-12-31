@@ -328,6 +328,35 @@ check(
   r.rows,
 );
 
+// Cuenta de servicio parametrizable y reinicio de la sesión
+r = await as(ADMIN, "select public.silog_reiniciar_sesion()");
+check("nadie reinicia la sesión de Silogtran desde el navegador", err(r), r);
+await db.exec(
+  "update public.silogtran_sesion set pausa_hasta = now() + interval '1 hour', fallos_seguidos = 3, ultimo_error = 'x', logins = array[now()]",
+);
+await comoServidor("select public.silog_reiniciar_sesion()");
+r = await db.query(
+  "select cookies, pausa_hasta, fallos_seguidos, ultimo_error, cardinality(logins) as n from public.silogtran_sesion",
+);
+check(
+  "reiniciar borra la sesión y la pausa pero conserva el historial de inicios",
+  r.rows[0].cookies === null && !r.rows[0].pausa_hasta && r.rows[0].fallos_seguidos === 0 &&
+    r.rows[0].ultimo_error === null && r.rows[0].n === 1,
+  r.rows,
+);
+await db.exec("delete from public.silogtran_sesion");
+r = await comoServidor("select public.silog_reservar_login(4, 20) as e");
+const filas = await db.query("select count(*)::int as n from public.silogtran_sesion");
+check(
+  "si se borra la fila, reservar el login la vuelve a crear",
+  r.rows?.[0].e === "ok" && filas.rows[0].n === 1,
+  r,
+);
+r = await comoServidor(
+  "update public.silogtran_sesion set cuenta_usuario = 'U', cuenta_clave = 'sello' where id = 1",
+);
+check("el servidor guarda la cuenta de servicio", !r.error, r);
+
 // Accesos individuales por usuario: (rol) ∪ (otorgado) ∖ (revocado)
 /** Escritura del sistema, sin sesión de usuario (como la secret key). */
 async function sinSesion(sql) {

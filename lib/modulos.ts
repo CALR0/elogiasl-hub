@@ -46,7 +46,8 @@ export type IconoModulo =
   | "logs"
   | "configuracion"
   | "roles"
-  | "usuarios";
+  | "usuarios"
+  | "cuenta-silogtran";
 
 export interface NodoModulo {
   clave: string;
@@ -263,7 +264,7 @@ export const MODULOS: readonly NodoModulo[] = [
   {
     clave: "configuracion",
     nombre: "Configuración",
-    descripcion: "Roles, permisos y usuarios de la plataforma.",
+    descripcion: "Roles, permisos, usuarios y cuentas de servicio.",
     icono: "configuracion",
     hijos: [
       {
@@ -280,6 +281,14 @@ export const MODULOS: readonly NodoModulo[] = [
         descripcion:
           "Crea, edita, activa o inactiva usuarios y asígnales un rol.",
         icono: "usuarios",
+        estado: "disponible",
+      },
+      {
+        clave: "configuracion.silogtran",
+        nombre: "Cuenta Silogtran",
+        descripcion:
+          "Usuario y clave de la cuenta de servicio de Silogtran, y reconexión de su sesión.",
+        icono: "cuenta-silogtran",
         estado: "disponible",
       },
     ],

@@ -10,6 +10,7 @@ import {
   FileText,
   History,
   KeyRound,
+  KeySquare,
   Landmark,
   ListChecks,
   MapPinned,
@@ -61,6 +62,7 @@ const ICONOS: Record<Nombre, LucideIcon> = {
   configuracion: Settings,
   roles: KeyRound,
   usuarios: Users,
+  "cuenta-silogtran": KeySquare,
 };
 
 export function IconoModulo({

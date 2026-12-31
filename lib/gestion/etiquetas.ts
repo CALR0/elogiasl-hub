@@ -27,6 +27,11 @@ export const ACCIONES_AUDITORIA: Record<string, string> = {
   "ficha.consultar": "Consultó una ficha técnica",
   "ficha.exportar": "Exportó fichas a Excel",
   "silogtran.sesion": "Inició sesión en Silogtran (cuenta de servicio)",
+  "silogtran.reconectar":
+    "Reconectó la sesión de la cuenta de servicio de Silogtran",
+  "silogtran.cuenta": "Cambió la cuenta de servicio de Silogtran",
+  "silogtran.cuenta_entorno":
+    "Volvió a usar la cuenta de servicio de Silogtran del entorno",
   "sicetac.calcular": "Calculó el SICETAC de un manifiesto",
   "manifiesto.expedir": "Expidió un manifiesto ante el Ministerio",
   "cumplido.migrar": "Migró un cumplido al RNDC",

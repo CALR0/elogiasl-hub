@@ -5,7 +5,10 @@ import { Silogtran, SilogtranError, type Cookies } from "./cliente.ts";
 import { abrir, sellar } from "./sello.ts";
 
 /*
- * Sesión de la CUENTA DE SERVICIO de Silogtran (SILOG_USUARIO / SILOG_CLAVE).
+ * Sesión de la CUENTA DE SERVICIO de Silogtran. El usuario y la clave se
+ * cambian en Configuración › Cuenta Silogtran (la clave va sellada en
+ * public.silogtran_sesion); si no hay nada guardado se usan SILOG_USUARIO /
+ * SILOG_CLAVE del entorno.
  *
  * En Vercel no hay memoria entre peticiones: la sesión (cookies + token de
  * AWS WAF) se guarda cifrada en public.silogtran_sesion y se reutiliza. Solo
@@ -37,24 +40,68 @@ function enCola<T>(fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
-async function leerFila() {
-  const { data, error } = await createAdminClient()
+/** Sello de la clave guardada: sin vencimiento práctico (~100 años). */
+const CUENTA_TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+const SELLO_CUENTA = "silogtran-cuenta";
+
+const COLUMNAS =
+  "cookies, actualizado_at, pausa_hasta, ultimo_error, fallos_seguidos, logins, cuenta_usuario, cuenta_clave, cuenta_actualizada_at, cuenta_actualizada_por";
+
+interface Fila {
+  cookies: string | null;
+  actualizado_at: string | null;
+  pausa_hasta: string | null;
+  ultimo_error: string | null;
+  fallos_seguidos: number | null;
+  logins: string[] | null;
+  cuenta_usuario: string | null;
+  cuenta_clave: string | null;
+  cuenta_actualizada_at: string | null;
+  cuenta_actualizada_por: string | null;
+}
+
+async function leerFila(): Promise<Fila> {
+  const admin = createAdminClient();
+  let { data, error } = await admin
     .from("silogtran_sesion")
-    .select("cookies, actualizado_at, pausa_hasta, ultimo_error")
+    .select(COLUMNAS)
     .eq("id", 1)
-    .single();
-  if (error) {
-    console.error("[silogtran] no se leyó la sesión:", error.message);
+    .maybeSingle();
+  if (!error && !data) {
+    // La fila única se borró: se vuelve a crear vacía (se inicia sesión de nuevo)
+    await admin.from("silogtran_sesion").upsert({ id: 1 });
+    ({ data, error } = await admin
+      .from("silogtran_sesion")
+      .select(COLUMNAS)
+      .eq("id", 1)
+      .maybeSingle());
+  }
+  if (error || !data) {
+    console.error(
+      "[silogtran] no se leyó la sesión:",
+      error?.message ?? "sin fila",
+    );
     throw new SilogtranError(
-      "No se pudo leer la sesión de Silogtran. ¿Se aplicó la migración silogtran_sesion?",
+      "No se pudo leer la sesión de Silogtran. ¿Se aplicaron las migraciones silogtran_sesion y silogtran_cuenta_servicio?",
     );
   }
-  return data as {
-    cookies: string | null;
-    actualizado_at: string | null;
-    pausa_hasta: string | null;
-    ultimo_error: string | null;
-  };
+  return data as Fila;
+}
+
+/** Credenciales vigentes: las guardadas en la plataforma o, si no hay, las del entorno. */
+function credenciales(fila: Fila) {
+  const clave = abrir<string>(SELLO_CUENTA, fila.cuenta_clave);
+  if (fila.cuenta_usuario && clave)
+    return {
+      usuario: fila.cuenta_usuario,
+      clave,
+      origen: "plataforma" as const,
+    };
+  const usuario = process.env.SILOG_USUARIO;
+  const claveEnv = process.env.SILOG_CLAVE;
+  if (usuario && claveEnv)
+    return { usuario, clave: claveEnv, origen: "entorno" as const };
+  return null;
 }
 
 async function guardarCookies(cli: Silogtran, antes: string) {
@@ -82,13 +129,13 @@ async function iniciarSesion(
   previo: Silogtran | null,
   actor: Actor,
 ): Promise<Silogtran> {
-  const usuario = process.env.SILOG_USUARIO;
-  const clave = process.env.SILOG_CLAVE;
-  if (!usuario || !clave) {
+  const cuenta = credenciales(await leerFila());
+  if (!cuenta) {
     throw new SilogtranError(
-      "La cuenta de servicio de Silogtran no está configurada (SILOG_USUARIO / SILOG_CLAVE).",
+      "La cuenta de servicio de Silogtran no está configurada. Configúrala en Configuración › Cuenta Silogtran.",
     );
   }
+  const { usuario, clave } = cuenta;
 
   const admin = createAdminClient();
   const inicio = Date.now();
@@ -203,5 +250,129 @@ export function conSilogtran<T>(
       await guardarCookies(cli, antes);
       return r;
     }
+  });
+}
+
+// ─── Administración de la cuenta de servicio (Configuración › Cuenta Silogtran) ──
+
+/** Lo que ve el administrador: nunca la clave. */
+export interface EstadoCuentaServicio {
+  usuario: string | null;
+  origen: "plataforma" | "entorno" | "ninguna";
+  /** Hay una clave guardada en la plataforma pero no se puede abrir (cambió SESSION_SECRET). */
+  claveIlegible: boolean;
+  cuentaActualizadaAt: string | null;
+  cuentaActualizadaPor: string | null;
+  sesionActiva: boolean;
+  sesionActualizadaAt: string | null;
+  pausaHasta: string | null;
+  ultimoError: string | null;
+  fallosSeguidos: number;
+  /** Inicios de sesión en la última hora / 24 h, y sus topes. */
+  loginsHora: number;
+  loginsDia: number;
+  maxHora: number;
+  maxDia: number;
+}
+
+export async function estadoCuentaServicio(): Promise<EstadoCuentaServicio> {
+  const fila = await leerFila();
+  const cuenta = credenciales(fila);
+  const ahora = Date.now();
+  const logins = (fila.logins ?? []).map((t) => new Date(t).getTime());
+  const pausa =
+    fila.pausa_hasta && new Date(fila.pausa_hasta).getTime() > ahora
+      ? fila.pausa_hasta
+      : null;
+  return {
+    usuario: cuenta?.usuario ?? null,
+    origen: cuenta?.origen ?? "ninguna",
+    claveIlegible:
+      Boolean(fila.cuenta_clave) && cuenta?.origen !== "plataforma",
+    cuentaActualizadaAt: fila.cuenta_actualizada_at,
+    cuentaActualizadaPor: fila.cuenta_actualizada_por,
+    sesionActiva: Boolean(abrir<Cookies>("silogtran", fila.cookies)),
+    sesionActualizadaAt: fila.actualizado_at,
+    pausaHasta: pausa,
+    ultimoError: pausa || fila.fallos_seguidos ? fila.ultimo_error : null,
+    fallosSeguidos: fila.fallos_seguidos ?? 0,
+    loginsHora: logins.filter((t) => t > ahora - 3600_000).length,
+    loginsDia: logins.filter((t) => t > ahora - 86_400_000).length,
+    maxHora: MAX_LOGIN_HORA,
+    maxDia: MAX_LOGIN_DIA,
+  };
+}
+
+/** Olvida la sesión guardada y quita la pausa (los topes por hora/día siguen). */
+async function reiniciar() {
+  const { error } = await createAdminClient().rpc("silog_reiniciar_sesion");
+  if (error) {
+    console.error("[silogtran] reiniciar sesión:", error.message);
+    throw new SilogtranError(
+      "No se pudo reiniciar la sesión. ¿Se aplicó la migración silogtran_cuenta_servicio?",
+    );
+  }
+}
+
+/**
+ * Guarda usuario y clave de la cuenta de servicio (clave vacía = conservar la
+ * guardada) y reinicia la sesión para que el siguiente uso entre con ellas.
+ */
+export async function guardarCuentaServicio(
+  actor: Actor,
+  usuario: string,
+  clave: string,
+) {
+  const fila = await leerFila();
+  const claveFinal = clave || abrir<string>(SELLO_CUENTA, fila.cuenta_clave);
+  if (!claveFinal)
+    throw new SilogtranError("Escribe la clave de la cuenta de servicio.");
+  const { error } = await createAdminClient()
+    .from("silogtran_sesion")
+    .update({
+      cuenta_usuario: usuario,
+      cuenta_clave: sellar(SELLO_CUENTA, claveFinal, CUENTA_TTL_MS),
+      cuenta_actualizada_at: new Date().toISOString(),
+      cuenta_actualizada_por: actor.email,
+    })
+    .eq("id", 1);
+  if (error) {
+    console.error("[silogtran] guardar cuenta:", error.message);
+    throw new SilogtranError(
+      "No se pudo guardar la cuenta. ¿Se aplicó la migración silogtran_cuenta_servicio?",
+    );
+  }
+  await reiniciar();
+}
+
+/** Borra la cuenta guardada en la plataforma: se vuelve a usar la del entorno. */
+export async function usarCuentaDelEntorno() {
+  const { error } = await createAdminClient()
+    .from("silogtran_sesion")
+    .update({
+      cuenta_usuario: null,
+      cuenta_clave: null,
+      cuenta_actualizada_at: null,
+      cuenta_actualizada_por: null,
+    })
+    .eq("id", 1);
+  if (error) throw new SilogtranError("No se pudo borrar la cuenta guardada.");
+  await reiniciar();
+}
+
+/**
+ * Reinicia la sesión e inicia sesión de inmediato con la cuenta vigente.
+ * Sigue pasando por silog_reservar_login (un login a la vez y topes).
+ */
+export function reconectarCuentaServicio(actor: Actor) {
+  return enCola(async () => {
+    const fila = await leerFila();
+    const guardadas = abrir<Cookies>("silogtran", fila.cookies);
+    await reiniciar();
+    // Se conserva el token del firewall para no abrir el navegador otra vez
+    await iniciarSesion(
+      guardadas ? new Silogtran(BASE_URL, guardadas) : null,
+      actor,
+    );
   });
 }

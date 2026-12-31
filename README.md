@@ -32,7 +32,7 @@ Antes, cada herramienta era una aplicación aparte, con su propio acceso. El por
 | **Básicos** | Usuario › **Crear usuario Silogtran** | 🆕 Nuevo |
 | **Estudios** | **Solicitar** · **Mis solicitudes** · **Verificar** · **Historial** | ✅ Funcionando (TusDatos real o modo simulado) |
 | **Auditoría** | **Visor de logs** | ✅ Funcionando |
-| **Configuración** | **Roles** · **Usuarios** | ✅ Funcionando |
+| **Configuración** | **Roles** · **Usuarios** · **Cuenta Silogtran** | ✅ Funcionando |
 | **Transversal** | **Elia — IA asistente** (botón flotante) | ✅ Funcionando (si hay `GEMINI_API_KEY`) |
 
 ### Lo que ya funciona

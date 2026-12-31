@@ -105,6 +105,16 @@ Modelo:
   que se define es la definitiva del usuario; hay generador opcional), editar
   nombre/correo/rol/contraseña, activar/inactivar (inactivar también bloquea la cuenta en Supabase
   Auth). Nadie cambia su propio rol ni se inactiva.
+- **Cuenta Silogtran** (`/configuracion/silogtran`, 2026-12-31): usuario y clave de la cuenta de
+  servicio de Silogtran guardados en `silogtran_sesion` (clave sellada con `SESSION_SECRET`, tipo
+  `silogtran-cuenta`; nunca vuelve al navegador ni a Auditoría). Tienen prioridad sobre
+  `SILOG_USUARIO`/`SILOG_CLAVE`, que quedan de respaldo ("Usar la del entorno"). Muestra estado de la
+  sesión, pausa, último error e inicios por hora/día. **Reconectar ahora** llama a
+  `silog_reiniciar_sesion()` (borra cookies, pausa y fallos, conserva `logins` para que los topes
+  sigan protegiendo la cuenta) e inicia sesión al instante. Guardar la cuenta también reinicia y
+  reconecta. Cuando Silogtran pida cambiar la clave: cambiarla en Silogtran y escribirla aquí, sin
+  tocar el `.env` ni redesplegar. **No borrar la fila de `silogtran_sesion`**: ya no hace falta, y si
+  se borra el servidor y `silog_reservar_login` la vuelven a crear.
 - **Visor de logs** (`/auditoria/visor-logs`): filtros que se aplican sin recargar (selectores al
   cambiar, búsqueda tras una pausa; `filtros-visor.tsx`), guardados en la URL y resueltos en el
   servidor; 10 por página con paginación numerada; detalle desplegable (IP, navegador, detalle y, en
@@ -671,11 +681,12 @@ manifiestos del Ministerio (RNDC vía Colombia Software), SICETAC o no.
 1. `npm install` · `npm run dev`. Sin variables de Supabase arranca en **modo demostración**.
 2. Supabase → SQL Editor → pegar, en orden, los archivos de `supabase/migrations/`
    (todos, por orden de nombre; el último a hoy es
-   `20261128000000_basicos_crear_usuario_silogtran`).
+   `20261231000000_silogtran_cuenta_servicio`).
 3. Authentication → desactivar "Allow new users to sign up"; Users → crear el primer usuario (Auto
    Confirm) y correr `supabase/seed.sql` con su correo.
 4. `.env` (o `.env.local`) a partir de `.env.example`: Supabase, `SESSION_SECRET`, cuenta de servicio
-   de Silogtran (`SILOG_USUARIO`/`SILOG_CLAVE`), `WAF_CHROME_PATH` (solo local), `X_API_KEY` de AWS,
+   de Silogtran (`SILOG_USUARIO`/`SILOG_CLAVE`, respaldo: la vigente se cambia en Configuración › Cuenta
+   Silogtran), `WAF_CHROME_PATH` (solo local), `X_API_KEY` de AWS,
    `RNDC_USUARIO`/`RNDC_CLAVE`, `CONTROLT_USUARIO`/`CONTROLT_CLAVE`,
    `TUSDATOS_USUARIO`/`TUSDATOS_CLAVE`, `SILOG_CLAVE_USUARIO_NUEVO` (clave inicial de los usuarios de
    conductores) y `GEMINI_API_KEY` (opcional; sin ella se oculta Elia).
@@ -708,6 +719,9 @@ pantalla.
 - ✅ Login, menú según accesos, inicio, modo claro por defecto (el oscuro solo si el usuario lo
   elige), diseño adaptado a celular, cierre por inactividad.
 - ✅ Configuración › Roles y Usuarios (incluye accesos individuales por usuario).
+- 🆕 Configuración › **Cuenta Silogtran** (2026-12-31): pendiente de aplicar la migración
+  `20261231000000_silogtran_cuenta_servicio` (también recrea la fila borrada de
+  `silogtran_sesion`), dar el acceso en Roles si no es superadministrador y guardar la clave nueva.
 - ✅ Auditoría › Visor de logs (filtros, paginación, detalle, CSV, en vivo).
 - ✅ Maestros › Vehículo › **Generar ficha técnica** (ex FVE-C).
 - 🆕 Básicos › Usuario › **Crear usuario Silogtran** (2026-11-28): en el repositorio, pendiente de
