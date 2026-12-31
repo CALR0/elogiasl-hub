@@ -10,6 +10,8 @@ import { CuentaSilogtran } from "./cuenta-silogtran";
 
 export const metadata: Metadata = { title: "Cuenta Silogtran" };
 export const dynamic = "force-dynamic";
+// Reconectar puede abrir el navegador del firewall e iniciar sesión
+export const maxDuration = 60;
 
 const DEMO: EstadoCuentaServicio = {
   usuario: "UCONSULTA",

@@ -179,10 +179,16 @@ async function iniciarSesion(
   try {
     await cli.login(usuario, clave);
   } catch (e) {
+    // Un error inesperado (navegador del firewall, red) guarda su detalle
+    // técnico para poder diagnosticarlo desde Configuración › Cuenta Silogtran
     const msg =
       e instanceof SilogtranError
         ? e.message
-        : "No fue posible conectar con Silogtran.";
+        : `No fue posible conectar con Silogtran. Detalle: ${
+            e instanceof Error
+              ? e.message.slice(0, 200)
+              : String(e).slice(0, 200)
+          }`;
     const deCuenta = e instanceof SilogtranError && e.deCuenta;
     await admin.rpc("silog_terminar_login", {
       p_ok: false,

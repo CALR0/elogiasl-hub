@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
     "/api/usuarios-silogtran/**": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/publico/**": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/silogtran/**": ["./node_modules/@sparticuz/chromium/bin/**"],
+    // Las Server Actions de Cuenta Silogtran (Reconectar) inician sesión aquí
+    "/configuracion/silogtran": ["./node_modules/@sparticuz/chromium/bin/**"],
   },
   experimental: {
     authInterrupts: true, // forbidden() / unauthorized() en lib/auth.ts
